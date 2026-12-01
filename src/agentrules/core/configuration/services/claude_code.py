@@ -135,6 +135,15 @@ def _is_executable_file(candidate: Path) -> bool:
     return candidate.exists() and candidate.is_file() and os.access(candidate, os.X_OK)
 
 
+def _is_windows_batch_launcher(path: str) -> bool:
+    # The SDK rejects batch extensions in any component of the path it receives.
+    return any(
+        segment.rstrip(". ").casefold().endswith((".bat", ".cmd"))
+        for component in path.replace("\\", "/").split("/")
+        for segment in component.split(":")
+    )
+
+
 def resolve_claude_code_executable(config: CLIConfig) -> str | None:
     cli_path = get_claude_code_config(config).cli_path
     if cli_path is None:
@@ -142,13 +151,22 @@ def resolve_claude_code_executable(config: CLIConfig) -> str | None:
     expanded = os.path.expanduser(cli_path)
     if os.path.sep in expanded or (os.path.altsep and os.path.altsep in expanded):
         candidate = Path(expanded)
-        if _is_executable_file(candidate):
-            return str(candidate.resolve())
-        return None
-    resolved = shutil.which(expanded)
+        resolved = expanded if _is_executable_file(candidate) else None
+    else:
+        resolved = shutil.which(expanded)
     if resolved is None:
         return None
-    return str(Path(resolved).resolve())
+    executable = str(Path(resolved).resolve())
+    if _running_on_windows() and _is_windows_batch_launcher(executable):
+        return None
+    return executable
+
+
+def configured_executable_resolution_error(cli_path: str) -> str:
+    message = f"Configured Claude Code executable could not be resolved for {cli_path!r}."
+    if _running_on_windows():
+        message += " Configure a native claude.exe. Windows batch launchers are unsupported."
+    return message
 
 
 def resolve_claude_code_executable_info(config: CLIConfig) -> ClaudeCodeExecutable | None:

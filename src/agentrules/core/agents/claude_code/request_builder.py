@@ -17,6 +17,7 @@ from agentrules.core.agents.anthropic.capabilities import (
 )
 from agentrules.core.agents.base import ReasoningMode
 from agentrules.core.configuration import CLAUDE_CODE_API_KEY_ENV_VARS, ConfigManager
+from agentrules.core.configuration.services.claude_code import configured_executable_resolution_error
 from agentrules.core.types.models import (
     CLAUDE_CODE_RUNTIME_DEFAULT_MODEL,
     is_claude_code_runtime_managed_model,
@@ -201,9 +202,7 @@ def _resolve_cli_path(
     resolved = config_manager.resolve_claude_code_executable()
     if resolved is None:
         if configured_cli_path is not None:
-            raise ValueError(
-                f"Configured Claude Code executable could not be resolved: {configured_cli_path!r}."
-            )
+            raise ValueError(configured_executable_resolution_error(configured_cli_path))
         raise ValueError("Claude Code executable could not be resolved for a version-gated model.")
     if version_gated:
         error = config_manager.claude_code_model_support_error(model_name, executable_path=resolved)

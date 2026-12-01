@@ -183,18 +183,19 @@ def test_packing_counts_each_file_once_for_100_files(monkeypatch, local_encode, 
     )
     files = {f"file_{index}.py": f"content {index}" for index in range(100)}
     config = MODEL_PRESETS[preset_key]["config"]
-    batches = pack_files_for_phase3(files_with_content=files, tree=[], model_config=config)
+    system_prompt = "Analyze the assigned files and report dependencies."
+    batches = pack_files_for_phase3(files_with_content=files, tree=[], model_config=config, system_prompt=system_prompt)
 
     batch, = batches
     assert batch.assigned_files == list(files)
     assert batch.file_contents == files
     assert (anthropic_count.call_count, gemini_count.call_count) == (0, 0)
-    assert 0 < local_encode.call_count <= 1 + 2 * len(files)
+    assert 0 < local_encode.call_count <= 2 + 2 * len(files)
     rendered = format_phase3_prompt(
         {"tree_structure": "", "assigned_files": batch.assigned_files, "file_contents": batch.file_contents}
     )
     encoded_text_length = sum(len(call.args[0]) for call in local_encode.call_args_list)
-    assert encoded_text_length <= 2 * len(rendered)
+    assert encoded_text_length <= 2 * (len(rendered) + len(system_prompt))
 
 
 def test_unavailable_local_encoder_uses_byte_budget_for_the_rest_of_the_run(monkeypatch):

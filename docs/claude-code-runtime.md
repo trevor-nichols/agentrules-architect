@@ -84,11 +84,10 @@ SDK's documented `None` default. For a version-gated model, it resolves and pass
 that it probes, including when the SDK bundle is selected. Availability checks validate that the SDK
 default executable can be resolved before Claude Code presets are offered.
 
-Configure `Claude executable path` only when you need an explicit runtime override. Existing configs
-with `cli_path = "claude"` remain valid and are treated as explicit settings; AgentRules resolves
-explicit commands and paths before passing them to the SDK. If the configured executable cannot be
-resolved, Claude Code presets are gated off and request preparation fails fast until the path is fixed
-or cleared.
+Configure `Claude executable path` only when you need an explicit runtime override. AgentRules
+resolves explicit commands such as `cli_path = "claude"` and explicit paths before passing the
+executable to the SDK. An unresolved configured path disables Claude Code presets and stops request
+preparation until the path is fixed or cleared.
 
 The SDK-bundled executable takes precedence when `cli_path` is unset. If that bundle cannot run,
 the version probe fails for the selected file. To use a global or separately managed installation
@@ -96,7 +95,8 @@ deliberately, set `claude_code.cli_path`. Diagnostics then report the executable
 `configured`.
 
 When the SDK bundle is absent on Windows, default discovery searches absolute `PATH` entries for
-`claude.exe` in order, then checks `~/.local/bin/claude.exe`.
+`claude.exe` in order, then checks `~/.local/bin/claude.exe`. For a configured Windows path, select
+the native `claude.exe`. The SDK rejects `.cmd` and `.bat` launchers, including npm's batch shim.
 
 Version probing runs the exact resolved binary with `--version`, uses a bounded ten-second timeout, and
 caches the parsed result by executable path. Timeout, execution, nonzero-exit, and parse failures remain

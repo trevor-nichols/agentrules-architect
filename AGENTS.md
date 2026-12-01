@@ -123,7 +123,7 @@ It is 2026 and you are developing using Python 3.11+ with modern provider SDKs (
 - Cache per-file token counts keyed by (model_name, sha256(content)).
 - Carry the same bounded repository tree through Phase 3 packing and prompt rendering. Reserve space for assigned files and their fitted summaries before adding the tree. Fit previous-batch summaries into the remaining prompt budget.
 - Packing algorithm (greedy):
-  1. Compute skeleton tokens once.
+  1. Count the prompt skeleton and the resolved system prompt once.
   2. For each file, get cached token count + per-file envelope overhead.
   3. Accumulate until limit, yield batch.
 - If file token count > effective model limit:

@@ -6,6 +6,8 @@ import pytest
 
 from agentrules.config.agents import MODEL_PRESETS
 from agentrules.core.agents.base import ModelProvider, ReasoningMode
+from agentrules.core.agents.openai import OpenAIArchitect
+from agentrules.core.agents.openai.request_builder import PreparedRequest
 from agentrules.core.types.models import ModelConfig
 from agentrules.core.utils.token_estimator import compute_effective_limits
 from agentrules.core.utils.token_packer import PackedBatch
@@ -108,6 +110,36 @@ async def test_phase3_batches_are_sequential(monkeypatch):
     assert len(findings["batches"]) == 2
     assert findings["batches"][0]["result"].get("previous_summary") is None
     assert findings["batches"][1]["result"].get("previous_summary") is not None
+
+
+@pytest.mark.asyncio
+async def test_phase3_budgets_the_system_prompt_sent_to_openai(monkeypatch, tmp_path):
+    budget = 4096
+    config = MODEL_PRESETS["gpt4.1-default"]["config"]._replace(
+        max_input_tokens=budget, safety_margin_tokens=0, estimator_family="heuristic",
+    )
+    requests: list[PreparedRequest] = []
+
+    def build_architect(_phase, **kwargs):
+        return OpenAIArchitect(model_name=config.model_name, model_config=config, **kwargs)
+
+    def execute(prepared: PreparedRequest):
+        requests.append(prepared)
+        return {"output_text": "File analyzed"}
+
+    monkeypatch.setattr("agentrules.core.analysis.phase_3.get_architect_for_phase", build_architect)
+    monkeypatch.setattr("agentrules.core.agents.openai.architect.execute_request", execute)
+    (tmp_path / "assigned.py").write_text("x" * 3100, encoding="utf-8")
+    plan = {"agents": [{"id": "agent_1", "name": "Budget Agent", "file_assignments": ["assigned.py"]}]}
+
+    result = await Phase3Analysis().run(plan, tree=[], directory=tmp_path)
+
+    assert result["findings"][0]["findings"] == "File analyzed"
+    request, = requests
+    assert request.payload["instructions"].startswith("You are Budget Agent,")
+    assert '"path": "assigned.py"' in request.payload["input"]
+    input_bytes = sum(len(request.payload[key].encode("utf-8")) for key in ("instructions", "input"))
+    assert input_bytes <= budget
 
 
 @pytest.mark.asyncio

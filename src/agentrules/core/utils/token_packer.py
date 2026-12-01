@@ -67,6 +67,7 @@ def pack_files_for_phase3(
     files_with_content: dict[str, str],
     tree: list[str] | str | None,
     model_config: ModelConfig | None,
+    system_prompt: str | None = None,
     summarizer: SummaryFn | None = None,
 ) -> list[PackedBatch]:
     """
@@ -124,8 +125,10 @@ def pack_files_for_phase3(
         {"tree_structure": "", "assigned_files": [], "file_contents": {}}
     )
     skeleton_tokens = count_text(skeleton)
+    if system_prompt:
+        skeleton_tokens += count_text(system_prompt)
     if skeleton_tokens >= effective_limit:
-        raise ValueError(f"Phase 3 prompt skeleton exceeds the input budget for {model_name}")
+        raise ValueError(f"Phase 3 system prompt and template exceed the input budget for {model_name}")
 
     content_token_cache: dict[tuple[str, str], int] = {}
     summary_cache: dict[tuple[str, str], str] = {}

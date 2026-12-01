@@ -69,7 +69,7 @@ def get_claude_code_runtime_diagnostics(
         if runtime_config.cli_path is None:
             runtime_error = "Claude Code executable could not be resolved from the SDK default runtime settings."
         else:
-            runtime_error = "Configured Claude Code executable could not be resolved from the current settings."
+            runtime_error = claude_code_service.configured_executable_resolution_error(runtime_config.cli_path)
     else:
         probe = manager.get_claude_code_runtime_version_probe(timeout_seconds=timeout_seconds)
         if probe is None:

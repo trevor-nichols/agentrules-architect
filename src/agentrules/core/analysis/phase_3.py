@@ -392,6 +392,7 @@ class Phase3Analysis:
             files_with_content=file_contents,
             tree=tree,
             model_config=model_config,
+            system_prompt=getattr(architect, "system_prompt", None),
         )
 
     def _should_embed_file_contents(self, architect) -> bool:

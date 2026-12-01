@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from claude_agent_sdk import ClaudeAgentOptions
 
+from agentrules.cli.services.claude_code_runtime import get_claude_code_runtime_diagnostics
 from agentrules.config.agents import MODEL_PRESETS
 from agentrules.core.agents.base import ReasoningMode
 from agentrules.core.agents.claude_code.request_builder import prepare_request
@@ -483,6 +484,39 @@ def test_pinned_model_fails_closed_for_non_executable_sdk_bundle(
     assert probe is not None and probe.error_code == "execution"
     assert manager.resolve_claude_code_executable() == str(bundle.resolve())
     assert not manager.is_claude_code_available()
+
+
+@pytest.mark.parametrize(
+    ("configured_path", "launcher_name"),
+    [("claude", "claude.cmd"), (None, "CLAUDE.BAT")],
+    ids=["command-on-path", "explicit-file"],
+)
+def test_configured_windows_batch_launcher_is_rejected_before_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured_path: str | None, launcher_name: str,
+) -> None:
+    launcher = tmp_path / launcher_name
+    launcher.touch()
+    launcher.chmod(0o755)
+    monkeypatch.setattr(claude_code_service, "_running_on_windows", lambda: True)
+    monkeypatch.setattr(claude_code_service.shutil, "which", lambda _name: str(launcher))
+    manager = _build_sdk_default_config_manager(tmp_path)
+    manager.set_claude_code_cli_path(configured_path or str(launcher))
+
+    with pytest.raises(ValueError, match=r"native claude\.exe"):
+        prepare_request(
+            config_manager=manager,
+            model_name=CLAUDE_CODE_RUNTIME_DEFAULT_MODEL,
+            content="Plan the analysis.",
+            system_prompt="Keep responses concise.",
+            reasoning=ReasoningMode.DYNAMIC,
+            phase_name=None,
+            cwd=str(tmp_path),
+        )
+
+    assert not manager.is_claude_code_available()
+    diagnostics = get_claude_code_runtime_diagnostics(config_manager=manager)
+    assert not diagnostics.is_available
+    assert "native claude.exe" in (diagnostics.runtime_error or "")
 
 
 @pytest.mark.parametrize(
