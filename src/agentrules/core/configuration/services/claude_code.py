@@ -53,7 +53,8 @@ class ClaudeCodeVersionProbe:
 
 _CLAUDE_CODE_VERSION_PATTERN = re.compile(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?!\d)")
 CLAUDE_CODE_VERSION_PROBE_TIMEOUT_SECONDS = 10.0
-_MINIMUM_CLAUDE_CODE_VERSIONS: tuple[tuple[str, ClaudeCodeVersion], ...] = (
+CLAUDE_CODE_MINIMUM_MODEL_VERSIONS: tuple[tuple[str, ClaudeCodeVersion], ...] = (
+    ("claude-fable-5-2", ClaudeCodeVersion(2, 1, 321)),
     ("claude-haiku-5-5", ClaudeCodeVersion(2, 1, 293)),
     ("claude-sonnet-5-5", ClaudeCodeVersion(2, 1, 284)),
     ("claude-opus-5-5", ClaudeCodeVersion(2, 1, 280)),
@@ -68,7 +69,7 @@ _MINIMUM_CLAUDE_CODE_VERSIONS: tuple[tuple[str, ClaudeCodeVersion], ...] = (
 
 
 def get_claude_code_config(config: CLIConfig) -> ClaudeCodeConfig:
-    normalized = ClaudeCodeConfig(
+    return ClaudeCodeConfig(
         cli_path=normalize_optional_string(config.claude_code.cli_path),
         auth_strategy=normalize_claude_code_auth_strategy(config.claude_code.auth_strategy, default="oauth"),
         sanitize_api_key_env=bool(config.claude_code.sanitize_api_key_env),
@@ -86,8 +87,6 @@ def get_claude_code_config(config: CLIConfig) -> ClaudeCodeConfig:
         or configuration_constants.DEFAULT_CLAUDE_CODE_REQUEST_TIMEOUT_SECONDS,
         max_budget_usd=coerce_positive_float(config.claude_code.max_budget_usd, minimum=0.0, default=None),
     )
-    config.claude_code = normalized
-    return normalized
 
 
 def set_claude_code_cli_path(config: CLIConfig, cli_path: str | None) -> None:
@@ -134,6 +133,15 @@ def _is_executable_file(candidate: Path) -> bool:
     return candidate.exists() and candidate.is_file() and os.access(candidate, os.X_OK)
 
 
+def _is_windows_batch_launcher(path: str) -> bool:
+    # The SDK rejects batch extensions in any component of the path it receives.
+    return any(
+        segment.rstrip(". ").casefold().endswith((".bat", ".cmd"))
+        for component in path.replace("\\", "/").split("/")
+        for segment in component.split(":")
+    )
+
+
 def resolve_claude_code_executable(config: CLIConfig) -> str | None:
     cli_path = get_claude_code_config(config).cli_path
     if cli_path is None:
@@ -141,13 +149,22 @@ def resolve_claude_code_executable(config: CLIConfig) -> str | None:
     expanded = os.path.expanduser(cli_path)
     if os.path.sep in expanded or (os.path.altsep and os.path.altsep in expanded):
         candidate = Path(expanded)
-        if _is_executable_file(candidate):
-            return str(candidate.resolve())
-        return None
-    resolved = shutil.which(expanded)
+        resolved = expanded if _is_executable_file(candidate) else None
+    else:
+        resolved = shutil.which(expanded)
     if resolved is None:
         return None
-    return str(Path(resolved).resolve())
+    executable = str(Path(resolved).resolve())
+    if _running_on_windows() and _is_windows_batch_launcher(executable):
+        return None
+    return executable
+
+
+def configured_executable_resolution_error(cli_path: str) -> str:
+    message = f"Configured Claude Code executable could not be resolved for {cli_path!r}."
+    if _running_on_windows():
+        message += " Configure a native claude.exe. Windows batch launchers are unsupported."
+    return message
 
 
 def resolve_claude_code_executable_info(config: CLIConfig) -> ClaudeCodeExecutable | None:
@@ -170,14 +187,14 @@ def _resolve_sdk_default_executable() -> str | None:
     if bundled is not None:
         return bundled
 
-    resolved = shutil.which("claude")
     if _running_on_windows():
-        if resolved is not None and _is_windows_native_executable(resolved):
-            return str(Path(resolved).resolve())
-        native = shutil.which("claude.exe")
-        if native is not None and _is_windows_native_executable(native):
-            return str(Path(native).resolve())
-    elif resolved is not None:
+        # Match SDK discovery without shutil.which's implicit working-directory search.
+        for entry in os.environ.get("PATH", "").split(os.pathsep):
+            directory = Path(entry)
+            candidate = directory / "claude.exe"
+            if directory.is_absolute() and os.path.isfile(candidate):
+                return str(candidate.resolve())
+    elif resolved := shutil.which("claude"):
         return str(Path(resolved).resolve())
 
     for candidate in _claude_code_default_locations():
@@ -190,11 +207,6 @@ def _running_on_windows() -> bool:
     return os.name == "nt"
 
 
-def _is_windows_native_executable(path: str) -> bool:
-    name = path.replace("\\", "/").rsplit("/", 1)[-1]
-    return name.rstrip(". ").lower().endswith((".exe", ".com"))
-
-
 def _resolve_sdk_bundled_executable() -> str | None:
     spec = importlib.util.find_spec(configuration_constants.CLAUDE_AGENT_SDK_IMPORT_NAME)
     if spec is None or spec.origin is None:
@@ -202,7 +214,8 @@ def _resolve_sdk_bundled_executable() -> str | None:
 
     cli_name = "claude.exe" if os.name == "nt" else "claude"
     candidate = Path(spec.origin).resolve().parent / "_bundled" / cli_name
-    if _is_executable_file(candidate):
+    # Match the SDK's bundle selection. The version probe checks whether it can run.
+    if candidate.is_file():
         return str(candidate.resolve())
     return None
 
@@ -230,7 +243,8 @@ def is_claude_agent_sdk_available() -> bool:
 def is_claude_code_available(config: CLIConfig) -> bool:
     if not is_claude_agent_sdk_available():
         return False
-    return resolve_claude_code_executable(config) is not None
+    executable = resolve_claude_code_executable(config)
+    return executable is not None and _is_executable_file(Path(executable))
 
 
 def parse_claude_code_version(version_text: str | None) -> ClaudeCodeVersion | None:
@@ -357,8 +371,13 @@ def _probe_claude_code_executable_version(
     ).version
 
 
-def get_claude_code_runtime_version(config: CLIConfig) -> ClaudeCodeVersion | None:
-    executable_path = resolve_claude_code_executable(config)
+def get_claude_code_runtime_version(
+    config: CLIConfig,
+    *,
+    executable_path: str | None = None,
+) -> ClaudeCodeVersion | None:
+    if executable_path is None:
+        executable_path = resolve_claude_code_executable(config)
     if executable_path is None:
         return None
     return _probe_claude_code_executable_version(
@@ -384,18 +403,23 @@ def get_claude_code_runtime_version_probe(
 
 def minimum_claude_code_version_for_model(model_name: str) -> ClaudeCodeVersion | None:
     normalized = model_name.strip().lower()
-    for family_prefix, minimum_version in _MINIMUM_CLAUDE_CODE_VERSIONS:
+    for family_prefix, minimum_version in CLAUDE_CODE_MINIMUM_MODEL_VERSIONS:
         if normalized == family_prefix or normalized.startswith(f"{family_prefix}-"):
             return minimum_version
     return None
 
 
-def claude_code_model_support_error(config: CLIConfig, model_name: str) -> str | None:
+def claude_code_model_support_error(
+    config: CLIConfig,
+    model_name: str,
+    *,
+    executable_path: str | None = None,
+) -> str | None:
     minimum_version = minimum_claude_code_version_for_model(model_name)
     if minimum_version is None:
         return None
 
-    runtime_version = get_claude_code_runtime_version(config)
+    runtime_version = get_claude_code_runtime_version(config, executable_path=executable_path)
     if runtime_version is None:
         return (
             f"Model '{model_name}' requires Claude Code {minimum_version} or later, but the resolved "

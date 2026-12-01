@@ -5,7 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol
 
-from .constants import CONFIG_DIR, CONFIG_FILE
+from agentrules.core.utils.file_creation.atomic_write import atomic_write_text
+
+from .constants import CONFIG_FILE
 from .models import CLIConfig
 from .serde import config_from_dict, config_to_dict
 
@@ -40,7 +42,6 @@ class TomlConfigRepository(ConfigRepository):
         return config_from_dict(payload)
 
     def save(self, config: CLIConfig) -> None:
-        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        with self._path.open("wb") as fh:
-            tomli_w.dump(config_to_dict(config), fh)
+        # Follow the same path as load when settings are managed through a symlink.
+        atomic_write_text(self._path.resolve(), tomli_w.dumps(config_to_dict(config)))
 

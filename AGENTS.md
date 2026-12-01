@@ -98,11 +98,14 @@ It is 2026 and you are developing using Python 3.11+ with modern provider SDKs (
 - Providers must accept dicts and convert them to SDK objects only immediately prior to sending requests.
 - For unit tests, provider clients should expose set_client/get_client injection points for test doubles.
 - Model-family behavior must come from explicit immutable capability metadata: accepted reasoning values, thinking policy, context limit, transport, and structured-output/tool compatibility. Reject unsupported combinations before network dispatch instead of silently coercing them.
-- Saved preset keys are public compatibility IDs. When an upstream endpoint retires, preserve the saved key through the centralized deprecation map, resolve it to an active canonical preset, and disclose the redirect in labels and lifecycle documentation.
+- Gemini 4 shares one window across input, thinking, and output. Reserve generation capacity before packing input and use the SDK's exact thinking enum for supported effort levels. Verify Developer API preview compatibility and preserve explicit API version and Vertex settings when changing the GenAI client.
+- DeepSeek Phase 1 tool continuations must replay the original assistant reasoning and tool calls with an outcome for every call ID. Keep the transcript request-scoped and out of phase artifacts.
+- Saved preset keys are public compatibility IDs. When an upstream endpoint retires, preserve the configured key, resolve both phase defaults and saved overrides through the centralized deprecation map, and disclose the redirect in labels and lifecycle documentation.
 - Direct API providers own a reviewed static model registry. Codex and Claude Code own moving runtime defaults and aliases; discover Codex models/efforts from app-server and never hard-code a newly observed Codex model as a static preset.
-- Direct Anthropic Claude 5.5/Fable 5.1 thinking modes, input limits, and refusal behavior belong in the shared Anthropic capability profile. Surface Fable's retention requirement when users choose a model, and check the final stream stop reason before releasing buffered output.
+- Direct Anthropic Claude 5.5 and Fable 5.1/5.2 thinking modes, input limits, and refusal behavior belong in the shared Anthropic capability profile. Surface Fable's retention requirement when users choose a model, and check the final stream stop reason before releasing buffered output.
 - Runtime model gates with a documented minimum version must fail closed when the exact resolved bundled or configured executable cannot be versioned. Do not infer compatibility from a different global executable.
-- Claude Agent SDK must be at least 0.2.165 for pinned Claude Code 5.5/5.1 presets. Probe and pass the same resolved executable to version-gated SDK requests; keep moving aliases runtime-owned.
+- Use Claude Agent SDK 0.2.180 or later for the bundled Fable 5.2 pin. The exact Claude Code executable must be at least 2.1.321. Probe and pass the same resolved executable to version-gated SDK requests; keep moving aliases runtime-owned.
+- Keep Claude Code settings reads side-effect-free. Persist explicit configuration changes by atomically replacing the complete TOML file at its resolved target, preserving any settings symlink.
 - Codex is a local runtime provider, not an API-key provider. Persist Codex settings in the dedicated `CLIConfig.codex` section and gate Codex presets on runtime readiness (`codex` executable plus resolved `CODEX_HOME` policy), not on `providers.<name>.api_key`.
 - The Codex app-server transport lives under `src/agentrules/core/agents/codex/`. All CLI and runtime callers must construct launch settings through `ConfigManager.build_codex_launch_config()` so executable resolution and `CODEX_HOME` policy stay centralized.
 - `CodexArchitect` must keep `developer_instructions` request-scoped by passing them through launch-config overrides to a short-lived app-server process, and structured phases must use app-server `outputSchema` rather than prompt-only JSON guidance.
@@ -117,10 +120,11 @@ It is 2026 and you are developing using Python 3.11+ with modern provider SDKs (
 - Require a resolved system prompt for every agent request (no optional mode).
 
 # Token Estimation & Packing
-- Use local token encoder objects memoized per model. Avoid repetitive encoder creation.
+- Use local token encoders memoized per model for Phase 3 packing. Use UTF-8 byte counts when a compatible model encoder is unavailable. Reserve generic tokenizer approximations and provider token-count endpoints for request-level diagnostics.
 - Cache per-file token counts keyed by (model_name, sha256(content)).
+- Carry the same bounded repository tree through Phase 3 packing and prompt rendering. Reserve space for assigned files and their fitted summaries before adding the tree. Fit previous-batch summaries into the remaining prompt budget.
 - Packing algorithm (greedy):
-  1. Compute skeleton tokens once.
+  1. Count the prompt skeleton and the resolved system prompt once.
   2. For each file, get cached token count + per-file envelope overhead.
   3. Accumulate until limit, yield batch.
 - If file token count > effective model limit:
