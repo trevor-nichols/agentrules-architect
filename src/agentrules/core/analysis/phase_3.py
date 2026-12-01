@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from agentrules.config.prompts.phase_3_prompts import (
+    fit_phase3_previous_summary,
     format_phase3_prompt,
     format_phase3_repo_runtime_prompt,
     format_phase3_system_prompt,
@@ -248,7 +249,7 @@ class Phase3Analysis:
                     "assigned_files": batch.assigned_files,
                     "file_contents": batch.file_contents,
                     "tree_structure": batch.tree_structure,
-                    "previous_summary": prior_summary,
+                    "previous_summary": fit_phase3_previous_summary(prior_summary, batch.previous_summary_budget),
                     "cwd": resolved_cwd,
                     "_codex_cwd": resolved_cwd,
                 }

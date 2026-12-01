@@ -53,6 +53,29 @@ def test_pack_summarizes_oversize_single():
     assert len(batch.file_contents["big.py"]) < 10_000  # summarized/truncated
 
 
+def test_pack_reserves_room_for_an_oversized_file_summary_before_fitting_tree():
+    path = "p" * 215 + ".py"
+    content = "x" * 3000
+    tree = [f"├── source_file_{index}.py" for index in range(80)]
+    config = _cfg(limit=800)
+    without_tree, = pack_files_for_phase3(files_with_content={path: content}, tree=[], model_config=config)
+
+    batch, = pack_files_for_phase3(files_with_content={path: content}, tree=tree, model_config=config)
+
+    assert batch.assigned_files == [path]
+    assert batch.file_contents == without_tree.file_contents
+    assert 0 < len(batch.file_contents[path]) < len(content)
+    assert "[Repository tree truncated]" in batch.tree_structure
+    prompt = format_phase3_prompt(
+        {
+            "tree_structure": batch.tree_structure,
+            "assigned_files": batch.assigned_files,
+            "file_contents": batch.file_contents,
+        }
+    )
+    assert len(prompt.encode("utf-8")) <= 800
+
+
 def test_pack_reuses_summary_and_fits_duplicate_files_to_their_own_paths():
     source = "x" * 1000
     summary = "s" * 230

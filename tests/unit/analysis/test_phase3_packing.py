@@ -111,6 +111,48 @@ async def test_phase3_batches_are_sequential(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("second_file_size", "summary_fits"), [(500, True), (610, False)])
+async def test_phase3_fits_the_previous_batch_summary_to_remaining_budget(
+    monkeypatch, tmp_path, second_file_size, summary_fits,
+):
+    prior_summary = "🙂" * 500
+    budget = 800
+
+    class SummarizingArchitect(DummyArchitect):
+        async def analyze(self, context: dict) -> dict:
+            result = await super().analyze(context)
+            return {**result, "findings": prior_summary}
+
+    architect = SummarizingArchitect()
+    architect._model_config = architect._model_config._replace(
+        max_input_tokens=budget, safety_margin_tokens=0,
+    )
+    monkeypatch.setattr("agentrules.core.analysis.phase_3.get_architect_for_phase", lambda *args, **kwargs: architect)
+    first_file, second_file = "a" * 500, "b" * second_file_size
+    (tmp_path / "a.py").write_text(first_file, encoding="utf-8")
+    (tmp_path / "b.py").write_text(second_file, encoding="utf-8")
+    plan = {"agents": [{"id": "agent_1", "name": "Batcher", "file_assignments": ["a.py", "b.py"]}]}
+
+    result = await Phase3Analysis().run(plan, tree=[], directory=tmp_path)
+
+    assert "error" not in result, result
+    finding, = result["findings"]
+    first_batch, second_batch = [batch["result"] for batch in finding["batches"]]
+    assert first_file in first_batch["formatted_prompt"]
+    assert second_file in second_batch["formatted_prompt"]
+    assert len(second_batch["formatted_prompt"].encode("utf-8")) <= budget
+    summary = second_batch["previous_summary"]
+    if summary_fits:
+        assert summary and len(summary) < len(prior_summary)
+        assert prior_summary.startswith(summary)
+        assert f"PREVIOUS BATCH SUMMARY:\n{summary}\n" in second_batch["formatted_prompt"]
+    else:
+        assert summary is None
+        assert "PREVIOUS BATCH SUMMARY" not in second_batch["formatted_prompt"]
+    assert finding["summary"] == prior_summary
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("source_size", [20, 150_000], ids=["small-file", "file-needs-more-than-half"])
 async def test_phase3_dispatches_assigned_files_when_repository_tree_exceeds_budget(
     monkeypatch, tmp_path, source_size,

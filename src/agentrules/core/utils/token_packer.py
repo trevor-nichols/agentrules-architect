@@ -33,13 +33,7 @@ class PackedBatch:
     assigned_files: list[str]
     file_contents: dict[str, str]
     tree_structure: str
-
-
-@dataclass(frozen=True, slots=True)
-class _FileEstimate:
-    content_key: tuple[str, str]
-    content_tokens: int
-    overhead: int
+    previous_summary_budget: int | None = None
 
 
 def _default_summary(text: str, max_chars: int = 2000) -> str:
@@ -144,19 +138,32 @@ def pack_files_for_phase3(
             content_token_cache[key] = count_text(escaped_content)
         return key, content_token_cache[key]
 
-    file_estimates: dict[str, _FileEstimate] = {}
+    sized_files: dict[str, tuple[str, int]] = {}
     available = effective_limit - skeleton_tokens
     file_reserve = available - available // 2
-    for path, content in files_with_content.items():
+    for path, original_content in files_with_content.items():
         envelope = json.dumps({"path": path, "content": ""}, ensure_ascii=False)
         envelope += f"\n\n- {path}\n"
         overhead = count_text(envelope) + 16
+        file_budget = available - overhead
+        content = original_content
         key, tokens = estimate_content(content)
-        file_estimates[path] = _FileEstimate(key, tokens, overhead)
-        if overhead + tokens <= available:
-            file_reserve = max(file_reserve, overhead + tokens)
+        if tokens > file_budget:
+            if key not in summary_cache:
+                summary_cache[key] = summarizer(original_content)
+            content = summary_cache[key]
+            _, tokens = estimate_content(content)
+            while tokens > file_budget and len(content) > 1:
+                content = content[: max(1, len(content) // 2)]
+                _, tokens = estimate_content(content)
+            if tokens > file_budget:
+                raise ValueError(f"File {path} cannot fit the input budget for {model_name}")
 
-    # Keep room for any assigned file that can fit without the optional tree.
+        estimated_tokens = overhead + tokens
+        sized_files[path] = (content, estimated_tokens)
+        file_reserve = max(file_reserve, estimated_tokens)
+
+    # Reserve space for each file or its fitted summary before adding the optional tree.
     tree_text, tree_tokens = _fit_tree(tree_text, available - file_reserve, count_text)
     skeleton_tokens += tree_tokens
 
@@ -165,25 +172,9 @@ def pack_files_for_phase3(
     current_contents: dict[str, str] = {}
     running_tokens = skeleton_tokens
 
-    for path, original_content in files_with_content.items():
-        estimate = file_estimates[path]
-        file_budget = effective_limit - skeleton_tokens - estimate.overhead
-        content = original_content
-        tokens = estimate.content_tokens
-        if tokens > file_budget:
-            if estimate.content_key not in summary_cache:
-                summary_cache[estimate.content_key] = summarizer(original_content)
-            content = summary_cache[estimate.content_key]
-            _, tokens = estimate_content(content)
-            while tokens > file_budget and len(content) > 1:
-                content = content[: max(1, len(content) // 2)]
-                _, tokens = estimate_content(content)
-            if tokens > file_budget:
-                raise ValueError(f"File {path} cannot fit the input budget for {model_name}")
-
-        estimated_tokens = estimate.overhead + tokens
+    for path, (content, estimated_tokens) in sized_files.items():
         if running_tokens + estimated_tokens > effective_limit:
-            batches.append(PackedBatch(current_files, current_contents, tree_text))
+            batches.append(PackedBatch(current_files, current_contents, tree_text, effective_limit - running_tokens))
             current_files = []
             current_contents = {}
             running_tokens = skeleton_tokens
@@ -193,7 +184,7 @@ def pack_files_for_phase3(
         running_tokens += estimated_tokens
 
     if current_files:
-        batches.append(PackedBatch(current_files, current_contents, tree_text))
+        batches.append(PackedBatch(current_files, current_contents, tree_text, effective_limit - running_tokens))
 
     return batches
 

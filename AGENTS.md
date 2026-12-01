@@ -121,7 +121,7 @@ It is 2026 and you are developing using Python 3.11+ with modern provider SDKs (
 # Token Estimation & Packing
 - Use local token encoders memoized per model for Phase 3 packing. Use UTF-8 byte counts when a compatible model encoder is unavailable. Reserve generic tokenizer approximations and provider token-count endpoints for request-level diagnostics.
 - Cache per-file token counts keyed by (model_name, sha256(content)).
-- Carry the same bounded repository tree through Phase 3 packing and prompt rendering. Leave space for the assigned files.
+- Carry the same bounded repository tree through Phase 3 packing and prompt rendering. Reserve space for assigned files and their fitted summaries before adding the tree. Fit previous-batch summaries into the remaining prompt budget.
 - Packing algorithm (greedy):
   1. Compute skeleton tokens once.
   2. For each file, get cached token count + per-file envelope overhead.
