@@ -304,6 +304,14 @@ class Phase1Analysis:
                 context_payload,
                 tools=tools_for_agent,
             )
+            if error := latest_response.get("error"):
+                logging.warning("Skipping documentation research after a failed researcher request.")
+                return {
+                    "status": "skipped",
+                    "reason": "researcher-request-failed",
+                    "error": error,
+                    "executed_tools": executed_tools,
+                }
 
             deepseek_messages = latest_response.pop(DEEPSEEK_TOOL_HISTORY_KEY, None)
             latest_tool_runs: list[dict[str, Any]] = []

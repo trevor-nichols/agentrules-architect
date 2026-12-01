@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import unittest
 from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from openai import OpenAI
@@ -224,6 +225,53 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(research["executed_tools"][1]["error"], "search backend unavailable")
         self.assertFalse(any(key.startswith("_deepseek") for key in research))
         self.assertNotIn(first_turn["reasoning_content"], json.dumps(research))
+
+    async def test_phase1_preserves_rejected_deepseek_tool_turn_diagnostic(self) -> None:
+        tool_call = {
+            "id": "rejected-deepseek-call",
+            "type": "function",
+            "function": {"name": "tavily_web_search", "arguments": '{"query": "flask"}'},
+        }
+        provider_response = httpx.Response(200, json={
+            "id": "invalid-deepseek-turn",
+            "choices": [{
+                "index": 0,
+                "finish_reason": "tool_calls",
+                "message": {"role": "assistant", "content": None, "tool_calls": [tool_call]},
+            }],
+        })
+        transport = httpx.MockTransport(lambda _request: provider_response)
+        search = AsyncMock(return_value='{"results": []}')
+        required_agents = [
+            SimpleNamespace(analyze=AsyncMock(return_value={"agent": name, "findings": {}}))
+            for name in ("dependency", "structure", "tech-stack")
+        ]
+        researcher = DeepSeekArchitect(
+            model_name="deepseek-flash", reasoning=ReasoningMode.HIGH, system_prompt="Research dependencies.",
+        )
+
+        with (
+            OpenAI(api_key="test-token", base_url="https://example.test/v1",
+                   http_client=httpx.Client(transport=transport)) as client,
+            patch("agentrules.core.analysis.phase_1.get_architect_for_phase", side_effect=required_agents),
+            patch("agentrules.core.analysis.phase_1.get_researcher_architect", return_value=researcher),
+            patch("agentrules.core.analysis.phase_1._run_tavily_search", new=search),
+        ):
+            researcher.client = client
+            result = await Phase1Analysis(researcher_enabled=True).run([], {})
+
+        self.assertEqual(result["documentation_research"], {
+            "status": "skipped",
+            "reason": "researcher-request-failed",
+            "error": "DeepSeek thinking tool turn is missing reasoning_content",
+            "executed_tools": [],
+        })
+        search.assert_not_awaited()
+        self.assertEqual(len(result["initial_findings"]), 3)
+        for agent in required_agents[1:]:
+            context = agent.analyze.await_args.args[0]
+            self.assertEqual(context["research_agent_error"], result["documentation_research"]["error"])
+            self.assertEqual(context["research_status"], "skipped")
 
     async def test_codex_researcher_bypasses_external_tool_loop(self) -> None:
         researcher = _CodexResearcher()
