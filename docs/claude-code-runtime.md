@@ -90,9 +90,10 @@ explicit commands and paths before passing them to the SDK. If the configured ex
 resolved, Claude Code presets are gated off and request preparation fails fast until the path is fixed
 or cleared.
 
-The SDK-bundled executable takes precedence when `cli_path` is unset. A newer global `claude` command
-does not replace that bundle. To use a global or separately managed installation deliberately, set
-`claude_code.cli_path`; diagnostics then report the executable source as `configured`.
+The SDK-bundled executable takes precedence when `cli_path` is unset. If that bundle cannot run,
+the version probe fails for the selected file. To use a global or separately managed installation
+deliberately, set `claude_code.cli_path`. Diagnostics then report the executable source as
+`configured`.
 
 When the SDK bundle is absent on Windows, default discovery searches absolute `PATH` entries for
 `claude.exe` in order, then checks `~/.local/bin/claude.exe`.

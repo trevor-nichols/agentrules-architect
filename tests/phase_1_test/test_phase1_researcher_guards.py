@@ -18,7 +18,7 @@ from agentrules.config.prompts.phase_1_prompts import (
 )
 from agentrules.core.agents.base import ModelProvider, ReasoningMode
 from agentrules.core.agents.deepseek.architect import DeepSeekArchitect
-from agentrules.core.analysis.phase_1 import Phase1Analysis
+from agentrules.core.analysis.phase_1 import MAX_RESEARCHER_TOOL_ITERATIONS, Phase1Analysis
 
 
 class _StaticAgent:
@@ -164,7 +164,11 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
             "reasoning_content": "Use the mirror for the unavailable reference.",
             "tool_calls": [tool_call("call-c", "mirror")],
         }
-        final_turn = {"role": "assistant", "content": "Verified release documentation."}
+        final_turn = {
+            "role": "assistant",
+            "content": "Verified release documentation.",
+            "reasoning_content": "Private reasoning for the final response.",
+        }
         turns = [first_turn, second_turn, final_turn]
         sent: list[dict[str, Any]] = []
 
@@ -225,6 +229,62 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(research["executed_tools"][1]["error"], "search backend unavailable")
         self.assertFalse(any(key.startswith("_deepseek") for key in research))
         self.assertNotIn(first_turn["reasoning_content"], json.dumps(research))
+        self.assertNotIn("reasoning", research)
+
+    async def test_phase1_keeps_unfinished_deepseek_turn_out_of_result_at_iteration_limit(self) -> None:
+        private_reasoning = "Private reasoning for an unfinished tool turn."
+        partial_content = "Starting another search."
+        sent = 0
+
+        def fake_provider(_request: httpx.Request) -> httpx.Response:
+            nonlocal sent
+            sent += 1
+            return httpx.Response(200, json={
+                "id": f"test-completion-{sent}",
+                "choices": [{
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": partial_content,
+                        "reasoning_content": private_reasoning,
+                        "tool_calls": [{
+                            "id": f"call-{sent}",
+                            "type": "function",
+                            "function": {"name": "tavily_web_search", "arguments": '{"query": "release notes"}'},
+                        }],
+                    },
+                }],
+            })
+
+        search = AsyncMock(return_value='{"results": [{"title": "Release notes"}]}')
+        researcher = DeepSeekArchitect(
+            model_name="deepseek-flash", reasoning=ReasoningMode.HIGH, system_prompt="Research dependencies.",
+        )
+        with (
+            OpenAI(
+                api_key="test-token",
+                base_url="https://example.test/v1",
+                http_client=httpx.Client(transport=httpx.MockTransport(fake_provider)),
+            ) as client,
+            patch("agentrules.core.analysis.phase_1.get_architect_for_phase", side_effect=_stub_architect_factory),
+            patch("agentrules.core.analysis.phase_1.get_researcher_architect", return_value=researcher),
+            patch("agentrules.core.analysis.phase_1._run_tavily_search", new=search),
+        ):
+            researcher.client = client
+            result = await Phase1Analysis(researcher_enabled=True).run([], {})
+
+        research = result["documentation_research"]
+        self.assertEqual(sent, MAX_RESEARCHER_TOOL_ITERATIONS)
+        self.assertEqual(research["error"], "maximum researcher tool iterations reached")
+        self.assertEqual(
+            [run["call_id"] for run in research["executed_tools"] if run["success"]],
+            [f"call-{index}" for index in range(1, sent + 1)],
+        )
+        self.assertNotIn("tool_calls", research)
+        self.assertNotIn("_deepseek_messages", research)
+        self.assertNotIn(private_reasoning, json.dumps(research))
+        self.assertNotIn(partial_content, json.dumps(research))
 
     async def test_phase1_preserves_rejected_deepseek_tool_turn_diagnostic(self) -> None:
         tool_call = {

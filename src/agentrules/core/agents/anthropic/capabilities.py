@@ -117,6 +117,7 @@ _CAPABILITY_PROFILES: tuple[CapabilityProfile, ...] = (
         may_return_midstream_refusal=True,
         max_input_tokens=_NEW_MODEL_INPUT_LIMIT,
         max_output_tokens=128_000,
+        default_reasoning=ReasoningMode.MEDIUM,
     ),
     CapabilityProfile(
         family_prefix="claude-fable-5",

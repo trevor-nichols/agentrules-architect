@@ -118,9 +118,14 @@ def test_direct_anthropic_default_uses_current_sonnet() -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("model_name", "effort"),
-    [("claude-fable-5-2", "high"), ("claude-fable-5-1", "high"), ("claude-opus-5-5", "medium")],
+    [
+        ("claude-fable-5-2", "high"),
+        ("claude-fable-5-1", "high"),
+        ("claude-opus-5-5", "medium"),
+        ("claude-haiku-5-5", "medium"),
+    ],
 )
-async def test_direct_always_adaptive_models_default_to_valid_effort_with_schema_and_tools(
+async def test_direct_adaptive_models_default_to_valid_effort_with_schema_and_tools(
     model_name: str, effort: str
 ) -> None:
     requests: list[dict[str, Any]] = []

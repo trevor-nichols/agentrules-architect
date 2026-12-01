@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from importlib.util import spec_from_file_location
 from pathlib import Path
 
 import pytest
@@ -447,6 +449,40 @@ def test_pinned_model_versions_the_executable_passed_to_sdk(
             cwd=str(tmp_path),
         )
     assert str(global_cli) not in probed_paths
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Executable permission bits are POSIX-specific")
+def test_pinned_model_fails_closed_for_non_executable_sdk_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sdk = tmp_path / "claude_agent_sdk"
+    bundle = sdk / "_bundled" / "claude"
+    bundle.parent.mkdir(parents=True)
+    bundle.touch(mode=0o644)
+    path_cli = tmp_path / "bin" / "claude"
+    path_cli.parent.mkdir()
+    path_cli.write_text("#!/bin/sh\nprintf '2.1.332\\n'\n", encoding="utf-8")
+    path_cli.chmod(0o755)
+    spec = spec_from_file_location("claude_agent_sdk", sdk / "__init__.py")
+    monkeypatch.setattr(claude_code_service.importlib.util, "find_spec", lambda _name: spec)
+    monkeypatch.setenv("PATH", str(path_cli.parent))
+    manager = _build_sdk_default_config_manager(tmp_path)
+
+    with pytest.raises(ValueError, match="resolved runtime version could not be verified"):
+        prepare_request(
+            config_manager=manager,
+            model_name="claude-fable-5-2",
+            content="Plan the analysis.",
+            system_prompt="Keep responses concise.",
+            reasoning=ReasoningMode.DYNAMIC,
+            phase_name=None,
+            cwd=str(tmp_path),
+        )
+
+    probe = manager.get_claude_code_runtime_version_probe()
+    assert probe is not None and probe.error_code == "execution"
+    assert manager.resolve_claude_code_executable() == str(bundle.resolve())
+    assert not manager.is_claude_code_available()
 
 
 @pytest.mark.parametrize(

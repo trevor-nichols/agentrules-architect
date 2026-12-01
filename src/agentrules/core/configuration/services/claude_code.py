@@ -198,7 +198,8 @@ def _resolve_sdk_bundled_executable() -> str | None:
 
     cli_name = "claude.exe" if os.name == "nt" else "claude"
     candidate = Path(spec.origin).resolve().parent / "_bundled" / cli_name
-    if _is_executable_file(candidate):
+    # Match the SDK's bundle selection. The version probe checks whether it can run.
+    if candidate.is_file():
         return str(candidate.resolve())
     return None
 
@@ -226,7 +227,8 @@ def is_claude_agent_sdk_available() -> bool:
 def is_claude_code_available(config: CLIConfig) -> bool:
     if not is_claude_agent_sdk_available():
         return False
-    return resolve_claude_code_executable(config) is not None
+    executable = resolve_claude_code_executable(config)
+    return executable is not None and _is_executable_file(Path(executable))
 
 
 def parse_claude_code_version(version_text: str | None) -> ClaudeCodeVersion | None:

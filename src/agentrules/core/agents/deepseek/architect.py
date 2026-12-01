@@ -208,11 +208,13 @@ class DeepSeekArchitect(BaseArchitect):
             results: dict[str, Any] = {
                 "agent": agent_name,
                 "findings": parsed.findings,
-                "reasoning": parsed.reasoning,
-                "tool_calls": parsed.tool_calls,
             }
 
-            if parsed.assistant_tool_turn is not None:
+            if message_history is None:
+                results["reasoning"] = parsed.reasoning
+                results["tool_calls"] = parsed.tool_calls
+            elif parsed.assistant_tool_turn is not None:
+                results["findings"] = None
                 results[DEEPSEEK_TOOL_HISTORY_KEY] = [*prepared.payload["messages"], parsed.assistant_tool_turn]
 
             if parsed.tool_calls:

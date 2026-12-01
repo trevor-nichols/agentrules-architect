@@ -317,7 +317,8 @@ class Phase1Analysis:
             latest_tool_runs: list[dict[str, Any]] = []
             gemini_contents: list[Any] | None = None
             if deepseek_messages is not None:
-                for call in latest_response["tool_calls"]:
+                assistant_turn = deepseek_messages[-1]
+                for call in assistant_turn["tool_calls"]:
                     function = call["function"]
                     latest_tool_runs.append(
                         await self._execute_native_tool_call(call["id"], function["name"], function["arguments"])
