@@ -32,7 +32,7 @@ dependencies = [
   "PyYAML>=6.0",
   "tomli; python_version < '3.11'",
   "tomli-w",
-  "tiktoken>=0.7.0",
+  "tiktoken>=0.14.0",
   "claude-agent-sdk>=0.2.180",
 ]
 

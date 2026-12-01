@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 import tiktoken
 
-from agentrules.config.agents import MODEL_PRESETS
+from agentrules.config.agents import MODEL_PRESET_DEFAULTS, MODEL_PRESETS
 from agentrules.config.prompts.phase_3_prompts import format_phase3_prompt
 from agentrules.core.agents.base import ModelProvider, ReasoningMode
 from agentrules.core.types.models import ModelConfig
@@ -38,6 +38,16 @@ def test_pack_splits_on_limit():
     assert len(batches) >= 2
     combined_files = [f for batch in batches for f in batch.assigned_files]
     assert combined_files == ["a.py", "b.py", "c.py"]
+
+
+def test_default_phase3_model_keeps_source_that_fits_its_token_budget():
+    files = {"totals.py": "def total(left, right):\n    return left + right\n" * 64}
+    config = MODEL_PRESETS[MODEL_PRESET_DEFAULTS["phase3"]]["config"]
+    config = config._replace(max_input_tokens=2000, safety_margin_tokens=0)
+
+    batch, = pack_files_for_phase3(files_with_content=files, tree=[], model_config=config)
+
+    assert batch.file_contents == files
 
 
 def test_pack_summarizes_oversize_single():

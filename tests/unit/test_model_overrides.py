@@ -365,6 +365,19 @@ class ModelOverrideTestCase(unittest.TestCase):
 
         self.assertEqual(self.agents_module.MODEL_CONFIG["phase3"], default_config)
 
+    def test_customized_retired_phase_default_resolves_for_runtime(self) -> None:
+        with patch.dict(self.agents_module.MODEL_PRESET_DEFAULTS, {"phase3": "o4-mini-low"}):
+            applied = self.model_config.apply_user_overrides({})
+            active = self.model_config.get_active_presets({})
+            configured = self.model_config.get_configured_presets({})
+
+        self.assertEqual(applied["phase3"], "gpt56-terra-low")
+        self.assertEqual(active["phase3"], "gpt56-terra-low")
+        self.assertEqual(configured["phase3"], "o4-mini-low")
+        config = self.agents_module.MODEL_CONFIG["phase3"]
+        self.assertEqual(config.model_name, "gpt-5.6-terra")
+        self.assertEqual(config.reasoning, ReasoningMode.LOW)
+
     def test_legacy_exported_gemini_constants_preserve_original_model_names(self) -> None:
         self.assertEqual(model_types.GEMINI_3_PRO_PREVIEW.model_name, "gemini-3-pro-preview")
         self.assertEqual(

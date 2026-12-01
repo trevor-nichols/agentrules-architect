@@ -418,16 +418,15 @@ def get_active_preset_key(phase: str, overrides: Mapping[str, str] | None = None
 def get_model_config_for_phase(
     phase: str,
     overrides: Mapping[str, str] | None = None,
-):
-    preset_key = get_active_preset_key(phase, overrides)
-    if preset_key is None:
-        return None
-
-    return get_model_config_for_preset_key(preset_key)
+) -> ModelConfig | None:
+    return get_model_config_for_preset_key(get_configured_preset_key(phase, overrides))
 
 
-def get_model_config_for_preset_key(preset_key: str | None):
-    runtime_preset_key = resolve_runtime_preset_key(preset_key)
+def get_model_config_for_preset_key(preset_key: str | None) -> ModelConfig | None:
+    return _get_runtime_model_config(resolve_runtime_preset_key(preset_key))
+
+
+def _get_runtime_model_config(runtime_preset_key: str | None) -> ModelConfig | None:
     if runtime_preset_key is None:
         return None
 
@@ -475,16 +474,9 @@ def get_active_presets(overrides: Mapping[str, str] | None = None) -> dict[str, 
     overrides = _resolve_override_mapping(overrides)
     active: dict[str, str] = {}
     for phase in PHASE_SEQUENCE:
-        override = overrides.get(phase)
-        if override is not None:
-            resolved_override = resolve_runtime_preset_key(override)
-            if resolved_override is not None:
-                active[phase] = resolved_override
-            continue
-
-        default_key = get_default_preset_key(phase)
-        if default_key is not None:
-            active[phase] = default_key
+        runtime_preset_key = get_active_preset_key(phase, overrides)
+        if runtime_preset_key is not None:
+            active[phase] = runtime_preset_key
     return active
 
 
@@ -515,39 +507,13 @@ def apply_user_overrides(
     overrides = _resolve_override_mapping(overrides)
     applied: dict[str, str] = {}
 
-    # reset to defaults first
-    for phase, preset_key in agent_settings.MODEL_PRESET_DEFAULTS.items():
-        default_preset: PresetDefinition = agent_settings.MODEL_PRESETS[preset_key]
-        agent_settings.MODEL_CONFIG[phase] = default_preset["config"]
-        applied[phase] = preset_key
-
-    # apply overrides when valid
-    for phase, preset_key in overrides.items():
-        if phase not in agent_settings.MODEL_PRESET_DEFAULTS:
-            continue
-
-        runtime_preset_key = resolve_runtime_preset_key(preset_key, warn=warn_deprecated)
-        if runtime_preset_key is None:
-            continue
-
-        override_preset: PresetDefinition | None = agent_settings.MODEL_PRESETS.get(runtime_preset_key)
-        if override_preset is not None:
-            agent_settings.MODEL_CONFIG[phase] = override_preset["config"]
-            applied[phase] = runtime_preset_key
-            continue
-
-        if is_codex_runtime_default_preset_key(runtime_preset_key):
-            agent_settings.MODEL_CONFIG[phase] = _build_runtime_codex_default_model_config()
-            applied[phase] = runtime_preset_key
-            continue
-
-        runtime_selection = parse_codex_runtime_preset_selection(runtime_preset_key)
-        if runtime_selection is None:
-            continue
-        agent_settings.MODEL_CONFIG[phase] = _build_runtime_codex_model_config(
-            runtime_selection.model_name,
-            reasoning_effort=runtime_selection.reasoning_effort,
-        )
+    for phase, default_key in agent_settings.MODEL_PRESET_DEFAULTS.items():
+        runtime_preset_key = resolve_runtime_preset_key(overrides.get(phase), warn=warn_deprecated)
+        config = _get_runtime_model_config(runtime_preset_key)
+        if runtime_preset_key is None or config is None:
+            runtime_preset_key = resolve_runtime_preset_key(default_key, warn=warn_deprecated) or default_key
+            config = agent_settings.MODEL_PRESETS[runtime_preset_key]["config"]
+        agent_settings.MODEL_CONFIG[phase] = config
         applied[phase] = runtime_preset_key
 
     return applied

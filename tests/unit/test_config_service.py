@@ -175,6 +175,21 @@ class ConfigServiceTestCase(unittest.TestCase):
         self.assertIsNone(config.cli_path)
         self.assertFalse(self.configuration.CONFIG_FILE.exists())
 
+    def test_config_save_updates_target_of_relative_symlink(self) -> None:
+        path = self.configuration.CONFIG_FILE
+        target = path.parent / "dotfiles" / "agentrules.toml"
+        target.parent.mkdir()
+        target.write_text('[claude_code]\ncli_path = "claude"\n', encoding="utf-8")
+        link_destination = target.relative_to(path.parent)
+        path.symlink_to(link_destination)
+
+        self.config_manager.set_claude_code_sanitize_api_key_env(False)
+
+        self.assertEqual(path.readlink(), link_destination)
+        saved = TomlConfigRepository(target).load().claude_code
+        self.assertEqual(saved.cli_path, "claude")
+        self.assertFalse(saved.sanitize_api_key_env)
+
     def test_failed_config_replace_preserves_existing_settings(self) -> None:
         self.config_manager.set_claude_code_cli_path("/usr/local/bin/claude")
         path = self.configuration.CONFIG_FILE

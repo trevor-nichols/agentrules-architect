@@ -42,5 +42,6 @@ class TomlConfigRepository(ConfigRepository):
         return config_from_dict(payload)
 
     def save(self, config: CLIConfig) -> None:
-        atomic_write_text(self._path, tomli_w.dumps(config_to_dict(config)))
+        # Follow the same path as load when settings are managed through a symlink.
+        atomic_write_text(self._path.resolve(), tomli_w.dumps(config_to_dict(config)))
 
