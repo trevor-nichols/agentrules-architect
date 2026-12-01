@@ -4,8 +4,10 @@ from types import ModuleType
 
 import pytest
 
+from agentrules.config.agents import MODEL_PRESETS
 from agentrules.core.agents.base import ModelProvider, ReasoningMode
 from agentrules.core.types.models import ModelConfig
+from agentrules.core.utils.token_estimator import compute_effective_limits
 from agentrules.core.utils.token_packer import PackedBatch
 
 # Stub tavily to avoid dependency import errors when loading analysis modules.
@@ -32,6 +34,7 @@ class DummyArchitect:
         return {
             "received_files": context["assigned_files"],
             "previous_summary": context.get("previous_summary"),
+            "formatted_prompt": context["formatted_prompt"],
         }
 
 
@@ -85,8 +88,8 @@ async def test_phase3_batches_are_sequential(monkeypatch):
     phase.architects = [(architect, agent_def)]
 
     batches = [
-        PackedBatch(assigned_files=["a.py"], file_contents={"a.py": "aaa"}),
-        PackedBatch(assigned_files=["b.py"], file_contents={"b.py": "bbb"}),
+        PackedBatch(assigned_files=["a.py"], file_contents={"a.py": "aaa"}, tree_structure=""),
+        PackedBatch(assigned_files=["b.py"], file_contents={"b.py": "bbb"}, tree_structure=""),
     ]
 
     async def _fake_get_file_contents(_dir, assigned):
@@ -105,6 +108,40 @@ async def test_phase3_batches_are_sequential(monkeypatch):
     assert len(findings["batches"]) == 2
     assert findings["batches"][0]["result"].get("previous_summary") is None
     assert findings["batches"][1]["result"].get("previous_summary") is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source_size", [20, 150_000], ids=["small-file", "file-needs-more-than-half"])
+async def test_phase3_dispatches_assigned_files_when_repository_tree_exceeds_budget(
+    monkeypatch, tmp_path, source_size,
+):
+    config = MODEL_PRESETS["gpt54-mini-none"]["config"]
+    _, _, budget = compute_effective_limits(config.max_input_tokens, config.safety_margin_tokens)
+    assert budget is not None
+    tree = ["├── src", *[f"│   ├── generated_package_{index:04d}_integration_fixture.py" for index in range(4500)]]
+    assert len("\n".join(tree).encode("utf-8")) > budget
+    source = "x" * source_size
+    (tmp_path / "assigned.py").write_text(source, encoding="utf-8")
+    architect = DummyArchitect()
+    architect._model_config = config
+    monkeypatch.setattr("agentrules.core.analysis.phase_3.get_architect_for_phase", lambda *args, **kwargs: architect)
+    monkeypatch.setattr("agentrules.core.utils.token_packer.estimate_model_text_tokens", lambda *_args: None)
+
+    result = await Phase3Analysis().run(
+        {"agents": [{"id": "agent_1", "name": "Batcher", "file_assignments": ["assigned.py"]}]},
+        tree=tree,
+        directory=tmp_path,
+    )
+
+    assert "error" not in result, result
+    finding, = result["findings"]
+    assert finding["received_files"] == ["assigned.py"]
+    prompt = finding["formatted_prompt"]
+    assert source in prompt
+    assert tree[0] in prompt
+    assert "[Repository tree truncated]" in prompt
+    assert tree[-1] not in prompt
+    assert len(prompt.encode("utf-8")) <= budget
 
 
 @pytest.mark.asyncio

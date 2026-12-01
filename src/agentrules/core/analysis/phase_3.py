@@ -188,7 +188,7 @@ class Phase3Analysis:
 
                 # Queue execution (sequential inside)
                 analysis_tasks.append(
-                    self._execute_agent_batches(architect, agent_def, batches, tree, directory)
+                    self._execute_agent_batches(architect, agent_def, batches, directory)
                 )
 
             # Run all analysis tasks in parallel
@@ -213,7 +213,6 @@ class Phase3Analysis:
         architect,
         agent_def: dict,
         batches: list[PackedBatch],
-        tree: list[str],
         directory: Path,
     ) -> dict:
         """Run an individual agent across one or more batches while emitting lifecycle events."""
@@ -248,7 +247,7 @@ class Phase3Analysis:
                     "agent_role": agent_def.get("description", "Analyzing the project"),
                     "assigned_files": batch.assigned_files,
                     "file_contents": batch.file_contents,
-                    "tree_structure": tree,
+                    "tree_structure": batch.tree_structure,
                     "previous_summary": prior_summary,
                     "cwd": resolved_cwd,
                     "_codex_cwd": resolved_cwd,
@@ -375,6 +374,7 @@ class Phase3Analysis:
                 PackedBatch(
                     assigned_files=list(agent_def.get("file_assignments", []) or []),
                     file_contents={},
+                    tree_structure="\n".join(tree),
                 )
             ]
 

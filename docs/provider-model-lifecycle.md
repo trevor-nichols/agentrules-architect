@@ -21,7 +21,9 @@ ceiling before the safety margin. Direct GPT-6 availability does not add static 
 The input budget records each model's maximum input after reserving its maximum output from total context.
 GPT-5.4 Mini/Nano and GPT-5.3-Codex therefore use 272,000 input tokens, not their 400,000-token total
 window. GPT-5.5 uses 922,000 and GPT-4.1 uses 1,014,808 before the packing margin. Phase 3 file content
-is JSON-escaped and the packer counts its skeleton once plus each file once.
+is JSON-escaped and the packer counts the fixed prompt overhead once plus each file once. Large
+repository trees are clipped at whole lines to leave room for the assigned files. Each batch uses
+the same tree excerpt for its input estimate and its prompt.
 
 OpenAI retired o4-mini on October 23, 2026. The saved keys `o4-mini-low`, `o4-mini-medium`, and
 `o4-mini-high` now resolve to `gpt56-terra-low`, `gpt56-terra-default` (medium), and `gpt56-terra-high`

@@ -25,12 +25,21 @@ SummaryFn = Callable[[str], str]
 logger = logging.getLogger("project_extractor")
 
 DEFAULT_UNKNOWN_MAX_INPUT = 128_000
+_TREE_TRUNCATION_NOTICE = "[Repository tree truncated]"
 
 
 @dataclass
 class PackedBatch:
     assigned_files: list[str]
     file_contents: dict[str, str]
+    tree_structure: str
+
+
+@dataclass(frozen=True, slots=True)
+class _FileEstimate:
+    content_key: tuple[str, str]
+    content_tokens: int
+    overhead: int
 
 
 def _default_summary(text: str, max_chars: int = 2000) -> str:
@@ -39,6 +48,24 @@ def _default_summary(text: str, max_chars: int = 2000) -> str:
     if len(text) <= max_chars:
         return text
     return f"{text[: max_chars]}...\n[truncated summary]"
+
+
+def _fit_tree(tree: str, budget: int, count_text: Callable[[str], int]) -> tuple[str, int]:
+    """Keep the full tree when it fits, otherwise take a byte-bounded prefix of complete lines."""
+    if not tree or budget <= 0:
+        return "", 0
+    tokens = count_text(tree)
+    if tokens <= budget:
+        return tree, tokens
+
+    notice_size = len(_TREE_TRUNCATION_NOTICE)
+    if notice_size > budget:
+        return "", 0
+    prefix_bytes = tree.encode("utf-8")[: budget - notice_size]
+    prefix, newline, _ = prefix_bytes.rpartition(b"\n")
+    excerpt = (prefix + newline).decode("utf-8") + _TREE_TRUNCATION_NOTICE
+    # Counting each byte as one token conservatively bounds the clipped tree.
+    return excerpt, len(prefix) + len(newline) + notice_size
 
 
 def pack_files_for_phase3(
@@ -68,6 +95,7 @@ def pack_files_for_phase3(
         getattr(model_config, "max_input_tokens", None),
         getattr(model_config, "safety_margin_tokens", None),
     )
+    tree_text = "\n".join(tree) if isinstance(tree, list) else (tree or "")
 
     # If we have no limit, return a single batch as-is.
     if limit is None:
@@ -75,6 +103,7 @@ def pack_files_for_phase3(
             PackedBatch(
                 assigned_files=list(files_with_content.keys()),
                 file_contents=dict(files_with_content),
+                tree_structure=tree_text,
             )
         ]
     assert effective_limit is not None
@@ -97,9 +126,8 @@ def pack_files_for_phase3(
             )
         return max(1, len(text.encode("utf-8")))
 
-    tree_text = "\n".join(tree) if isinstance(tree, list) else (tree or "")
     skeleton = format_phase3_prompt(
-        {"tree_structure": tree_text, "assigned_files": [], "file_contents": {}}
+        {"tree_structure": "", "assigned_files": [], "file_contents": {}}
     )
     skeleton_tokens = count_text(skeleton)
     if skeleton_tokens >= effective_limit:
@@ -116,22 +144,36 @@ def pack_files_for_phase3(
             content_token_cache[key] = count_text(escaped_content)
         return key, content_token_cache[key]
 
+    file_estimates: dict[str, _FileEstimate] = {}
+    available = effective_limit - skeleton_tokens
+    file_reserve = available - available // 2
+    for path, content in files_with_content.items():
+        envelope = json.dumps({"path": path, "content": ""}, ensure_ascii=False)
+        envelope += f"\n\n- {path}\n"
+        overhead = count_text(envelope) + 16
+        key, tokens = estimate_content(content)
+        file_estimates[path] = _FileEstimate(key, tokens, overhead)
+        if overhead + tokens <= available:
+            file_reserve = max(file_reserve, overhead + tokens)
+
+    # Keep room for any assigned file that can fit without the optional tree.
+    tree_text, tree_tokens = _fit_tree(tree_text, available - file_reserve, count_text)
+    skeleton_tokens += tree_tokens
+
     batches: list[PackedBatch] = []
     current_files: list[str] = []
     current_contents: dict[str, str] = {}
     running_tokens = skeleton_tokens
 
     for path, original_content in files_with_content.items():
-        envelope = json.dumps({"path": path, "content": ""}, ensure_ascii=False)
-        envelope += f"\n\n- {path}\n"
-        overhead = count_text(envelope) + 16
-        file_budget = effective_limit - skeleton_tokens - overhead
+        estimate = file_estimates[path]
+        file_budget = effective_limit - skeleton_tokens - estimate.overhead
         content = original_content
-        original_key, tokens = estimate_content(original_content)
+        tokens = estimate.content_tokens
         if tokens > file_budget:
-            if original_key not in summary_cache:
-                summary_cache[original_key] = summarizer(original_content)
-            content = summary_cache[original_key]
+            if estimate.content_key not in summary_cache:
+                summary_cache[estimate.content_key] = summarizer(original_content)
+            content = summary_cache[estimate.content_key]
             _, tokens = estimate_content(content)
             while tokens > file_budget and len(content) > 1:
                 content = content[: max(1, len(content) // 2)]
@@ -139,9 +181,9 @@ def pack_files_for_phase3(
             if tokens > file_budget:
                 raise ValueError(f"File {path} cannot fit the input budget for {model_name}")
 
-        estimated_tokens = overhead + tokens
+        estimated_tokens = estimate.overhead + tokens
         if running_tokens + estimated_tokens > effective_limit:
-            batches.append(PackedBatch(assigned_files=current_files, file_contents=current_contents))
+            batches.append(PackedBatch(current_files, current_contents, tree_text))
             current_files = []
             current_contents = {}
             running_tokens = skeleton_tokens
@@ -151,7 +193,7 @@ def pack_files_for_phase3(
         running_tokens += estimated_tokens
 
     if current_files:
-        batches.append(PackedBatch(assigned_files=current_files, file_contents=current_contents))
+        batches.append(PackedBatch(current_files, current_contents, tree_text))
 
     return batches
 
