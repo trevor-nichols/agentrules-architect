@@ -172,9 +172,22 @@ class ConfigServiceTestCase(unittest.TestCase):
     def test_claude_code_defaults_do_not_persist_dedicated_section(self) -> None:
         config = self.config_manager.get_claude_code_config()
 
-        persisted = self.configuration.CONFIG_FILE.read_text(encoding="utf-8")
         self.assertIsNone(config.cli_path)
-        self.assertNotIn("[claude_code]", persisted)
+        self.assertFalse(self.configuration.CONFIG_FILE.exists())
+
+    def test_failed_config_replace_preserves_existing_settings(self) -> None:
+        self.config_manager.set_claude_code_cli_path("/usr/local/bin/claude")
+        path = self.configuration.CONFIG_FILE
+        original = path.read_bytes()
+
+        with (
+            patch("agentrules.core.utils.file_creation.atomic_write.os.replace", side_effect=OSError("write failed")),
+            self.assertRaisesRegex(OSError, "write failed"),
+        ):
+            self.config_manager.set_claude_code_sanitize_api_key_env(False)
+
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.config_manager.get_claude_code_config().cli_path, "/usr/local/bin/claude")
 
     def test_claude_code_runtime_guardrail_config_persists_non_defaults(self) -> None:
         config = self.config_manager.load()

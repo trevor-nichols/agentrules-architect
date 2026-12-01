@@ -159,10 +159,7 @@ class ConfigManager:
     # Claude Code runtime settings
     # ------------------------------------------------------------------
     def get_claude_code_config(self) -> ClaudeCodeConfig:
-        config = self._repository.load()
-        normalized = claude_code.get_claude_code_config(config)
-        self._repository.save(config)
-        return normalized
+        return claude_code.get_claude_code_config(self._repository.load())
 
     def set_claude_code_cli_path(self, cli_path: str | None) -> CLIConfig:
         config = self._repository.load()
@@ -183,10 +180,7 @@ class ConfigManager:
         return config
 
     def get_claude_code_auth_strategy(self) -> ClaudeCodeAuthStrategy:
-        config = self._repository.load()
-        normalized = claude_code.get_claude_code_auth_strategy(config)
-        self._repository.save(config)
-        return normalized
+        return claude_code.get_claude_code_auth_strategy(self._repository.load())
 
     def resolve_claude_code_executable(self) -> str | None:
         config = self._repository.load()

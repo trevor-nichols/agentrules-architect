@@ -104,6 +104,26 @@ def test_prepare_request_omits_cli_path_for_sdk_default_runtime(tmp_path: Path) 
     assert sdk_options.cli_path is None
 
 
+def test_prepare_request_reads_settings_without_rewriting_the_toml_file(tmp_path: Path) -> None:
+    manager = _build_config_manager(tmp_path)
+    path = tmp_path / "config.toml"
+    original = "# Locally managed Claude Code settings.\n" + path.read_text(encoding="utf-8")
+    path.write_text(original, encoding="utf-8")
+
+    prepared = prepare_request(
+        config_manager=manager,
+        model_name="claude-sonnet-4-6",
+        content="Inspect repository architecture.",
+        system_prompt="Keep responses concise.",
+        reasoning=ReasoningMode.DISABLED,
+        phase_name=None,
+        cwd=str(tmp_path),
+    )
+
+    assert prepared.options["cli_path"] == str(Path(sys.executable).resolve())
+    assert path.read_text(encoding="utf-8") == original
+
+
 def test_prepare_request_resolves_configured_cli_command(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

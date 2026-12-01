@@ -53,7 +53,7 @@ class ClaudeCodeVersionProbe:
 
 _CLAUDE_CODE_VERSION_PATTERN = re.compile(r"(?<!\d)(\d+)\.(\d+)\.(\d+)(?!\d)")
 CLAUDE_CODE_VERSION_PROBE_TIMEOUT_SECONDS = 10.0
-_MINIMUM_CLAUDE_CODE_VERSIONS: tuple[tuple[str, ClaudeCodeVersion], ...] = (
+CLAUDE_CODE_MINIMUM_MODEL_VERSIONS: tuple[tuple[str, ClaudeCodeVersion], ...] = (
     ("claude-fable-5-2", ClaudeCodeVersion(2, 1, 321)),
     ("claude-haiku-5-5", ClaudeCodeVersion(2, 1, 293)),
     ("claude-sonnet-5-5", ClaudeCodeVersion(2, 1, 284)),
@@ -69,7 +69,7 @@ _MINIMUM_CLAUDE_CODE_VERSIONS: tuple[tuple[str, ClaudeCodeVersion], ...] = (
 
 
 def get_claude_code_config(config: CLIConfig) -> ClaudeCodeConfig:
-    normalized = ClaudeCodeConfig(
+    return ClaudeCodeConfig(
         cli_path=normalize_optional_string(config.claude_code.cli_path),
         auth_strategy=normalize_claude_code_auth_strategy(config.claude_code.auth_strategy, default="oauth"),
         sanitize_api_key_env=bool(config.claude_code.sanitize_api_key_env),
@@ -87,8 +87,6 @@ def get_claude_code_config(config: CLIConfig) -> ClaudeCodeConfig:
         or configuration_constants.DEFAULT_CLAUDE_CODE_REQUEST_TIMEOUT_SECONDS,
         max_budget_usd=coerce_positive_float(config.claude_code.max_budget_usd, minimum=0.0, default=None),
     )
-    config.claude_code = normalized
-    return normalized
 
 
 def set_claude_code_cli_path(config: CLIConfig, cli_path: str | None) -> None:
@@ -405,7 +403,7 @@ def get_claude_code_runtime_version_probe(
 
 def minimum_claude_code_version_for_model(model_name: str) -> ClaudeCodeVersion | None:
     normalized = model_name.strip().lower()
-    for family_prefix, minimum_version in _MINIMUM_CLAUDE_CODE_VERSIONS:
+    for family_prefix, minimum_version in CLAUDE_CODE_MINIMUM_MODEL_VERSIONS:
         if normalized == family_prefix or normalized.startswith(f"{family_prefix}-"):
             return minimum_version
     return None

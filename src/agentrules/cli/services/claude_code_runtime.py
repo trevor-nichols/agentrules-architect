@@ -12,8 +12,6 @@ from agentrules.core.configuration import (
 )
 from agentrules.core.configuration.services import claude_code as claude_code_service
 
-_DIAGNOSTIC_GATED_MODELS = ("claude-fable-5", "claude-sonnet-5", "claude-opus-5")
-
 
 @dataclass(frozen=True)
 class ClaudeCodeRuntimeDiagnostics:
@@ -78,7 +76,7 @@ def get_claude_code_runtime_diagnostics(
             version = str(probe.version) if probe.version is not None else None
             version_error_code = probe.error_code
             version_error = probe.error_message
-            unavailable_model_reasons = _unavailable_model_reasons(manager, probe.version)
+            unavailable_model_reasons = _unavailable_model_reasons(probe.version)
 
     return ClaudeCodeRuntimeDiagnostics(
         cli_path=runtime_config.cli_path,
@@ -104,14 +102,10 @@ def clear_claude_code_runtime_version_probe_cache() -> None:
 
 
 def _unavailable_model_reasons(
-    manager: ConfigManager,
     runtime_version: claude_code_service.ClaudeCodeVersion | None,
 ) -> tuple[str, ...]:
     reasons: list[str] = []
-    for model_name in _DIAGNOSTIC_GATED_MODELS:
-        minimum = manager.minimum_claude_code_version_for_model(model_name)
-        if minimum is None:
-            continue
+    for model_name, minimum in claude_code_service.CLAUDE_CODE_MINIMUM_MODEL_VERSIONS:
         if runtime_version is None:
             reasons.append(f"{model_name}: needs {minimum}+; runtime version is unverified")
         elif runtime_version < minimum:
