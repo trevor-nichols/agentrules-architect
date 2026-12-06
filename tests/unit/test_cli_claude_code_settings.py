@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from agentrules.cli.services.claude_code_runtime import ClaudeCodeRuntimeDiagnostics
 from agentrules.cli.services.configuration import ClaudeCodeRuntimeState
 from agentrules.cli.ui.settings import claude_code as claude_code_settings
@@ -205,26 +207,34 @@ def test_claude_code_diagnostics_report_missing_sdk(tmp_path: Path, monkeypatch)
     assert "SDK package" in (diagnostics.runtime_error or "")
 
 
-def test_claude_code_diagnostics_explain_version_gated_models(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("patch_version", "unavailable"),
+    [
+        (None, ("claude-fable-5-2: needs 2.1.321+; runtime version is unverified",)),
+        (320, ("claude-fable-5-2: needs 2.1.321+; resolved runtime is 2.1.320",)),
+        (321, ()),
+    ],
+)
+def test_claude_code_diagnostics_explain_version_gated_models(
+    tmp_path: Path, monkeypatch, patch_version: int | None, unavailable: tuple[str, ...],
+) -> None:
     from agentrules.cli.services.claude_code_runtime import get_claude_code_runtime_diagnostics
 
     manager = _build_config_manager(tmp_path)
     manager.set_claude_code_cli_path(sys.executable)
     monkeypatch.setattr(manager, "is_claude_agent_sdk_available", lambda: True)
+    version = ClaudeCodeVersion(2, 1, patch_version) if patch_version is not None else None
     monkeypatch.setattr(
         manager,
         "get_claude_code_runtime_version_probe",
-        lambda **_kwargs: ClaudeCodeVersionProbe(version=ClaudeCodeVersion(2, 1, 169)),
+        lambda **_kwargs: ClaudeCodeVersionProbe(version=version),
     )
 
     diagnostics = get_claude_code_runtime_diagnostics(config_manager=manager)
 
-    assert diagnostics.version == "2.1.169"
-    assert diagnostics.unavailable_model_reasons == (
-        "claude-fable-5: needs 2.1.170+; resolved runtime is 2.1.169",
-        "claude-sonnet-5: needs 2.1.197+; resolved runtime is 2.1.169",
-        "claude-opus-5: needs 2.1.219+; resolved runtime is 2.1.169",
-    )
+    assert diagnostics.version == (str(version) if version is not None else None)
+    fable_reasons = tuple(reason for reason in diagnostics.unavailable_model_reasons if reason.startswith("claude-fable-5-2:"))
+    assert fable_reasons == unavailable
 
 
 def test_claude_code_model_picker_filters_opus48_when_runtime_is_too_old(tmp_path: Path, monkeypatch) -> None:

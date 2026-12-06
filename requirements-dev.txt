@@ -1,7 +1,2 @@
-# Development dependencies for running the full test suite.
--r requirements.txt
-
-pytest
-pytest-asyncio
-pytest-mock
-flask
+# Install from the repository root. Development dependencies are declared in pyproject.toml.
+.[dev]

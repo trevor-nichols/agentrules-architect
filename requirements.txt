@@ -1,13 +1,2 @@
-anthropic>=0.78.0
-rich
-openai
-google-genai>=1.56.0
-flask
-protobuf>=4.25
-python-dotenv
-tavily-python
-typer
-questionary
-platformdirs
-tomli
-tomli_w
+# Install from the repository root. Runtime dependencies are declared in pyproject.toml.
+.

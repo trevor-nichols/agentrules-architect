@@ -47,6 +47,20 @@ def format_phase3_system_prompt(
     )
 
 
+def _format_previous_summary(summary: str) -> str:
+    return f"\nPREVIOUS BATCH SUMMARY:\n{summary}\n"
+
+
+def fit_phase3_previous_summary(summary: str | None, budget: int | None) -> str | None:
+    """Fit the optional summary and its heading using a conservative UTF-8 byte count."""
+    if not summary or budget is None:
+        return summary
+    text_budget = budget - len(_format_previous_summary("").encode("utf-8"))
+    if text_budget <= 0:
+        return None
+    return summary.encode("utf-8")[:text_budget].decode("utf-8", errors="ignore") or None
+
+
 def format_phase3_prompt(context: dict) -> str:
     """
     Format the prompt for a Phase 3 analysis agent.
@@ -81,9 +95,7 @@ def format_phase3_prompt(context: dict) -> str:
         file_content_str = str(file_contents)
 
     previous_summary = context.get("previous_summary")
-    summary_block = ""
-    if previous_summary:
-        summary_block = f"\nPREVIOUS BATCH SUMMARY:\n{previous_summary}\n"
+    summary_block = _format_previous_summary(previous_summary) if previous_summary else ""
 
     # Return a formatted prompt
     return f"""TREE STRUCTURE:
@@ -113,9 +125,7 @@ def format_phase3_repo_runtime_prompt(context: dict) -> str:
     cwd = str(context.get("cwd") or "").strip() or "(not provided)"
 
     previous_summary = context.get("previous_summary")
-    summary_block = ""
-    if previous_summary:
-        summary_block = f"\nPREVIOUS BATCH SUMMARY:\n{previous_summary}\n"
+    summary_block = _format_previous_summary(previous_summary) if previous_summary else ""
 
     return f"""TREE STRUCTURE:
 {tree_structure}
