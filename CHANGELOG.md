@@ -1,5 +1,51 @@
 # Changelog
 
+## [4.4.0](https://github.com/trevor-nichols/agentrules-architect/compare/v4.3.0...v4.4.0) (2026-12-06)
+
+
+### Features
+
+* **anthropic:** add Claude 5.5 contracts and refusal handling ([829fd92](https://github.com/trevor-nichols/agentrules-architect/commit/829fd925023425dedf8c36c2aac85afc04e5ac43))
+* **claude-code:** gate pinned models on exact runtime ([02488b7](https://github.com/trevor-nichols/agentrules-architect/commit/02488b7d473d7c8624df5cc1fc3bb9e622999a75))
+* **claude:** add Fable 5.2 API and Claude Code presets ([900841b](https://github.com/trevor-nichols/agentrules-architect/commit/900841b5d82b7a2e2eece5df430959f60b57232a))
+* **gemini:** support Gemini 4 Carbon, Hydrogen, and Neon ([4c87574](https://github.com/trevor-nichols/agentrules-architect/commit/4c875745f4c016f5cf0571df64734e1b37693627))
+* **openai:** add GPT-6 contracts and correct input budgets ([1da9cf3](https://github.com/trevor-nichols/agentrules-architect/commit/1da9cf3acfcb5a08f397b505ddad9c61bc45b0c4))
+* **openai:** add GPT-6.2 and GPT-6.1 Terra presets ([36d5e31](https://github.com/trevor-nichols/agentrules-architect/commit/36d5e3153105c9b109393f40d7ed4c9ccf02b4fa))
+* **providers:** refresh model contracts and lifecycle routing ([7cf7323](https://github.com/trevor-nichols/agentrules-architect/commit/7cf7323de796b84983fcf1ef8e4a9f2442cbb863))
+* **providers:** refresh November models and cutover routing ([41de2f1](https://github.com/trevor-nichols/agentrules-architect/commit/41de2f120ca7c2a3dfffeb88369520ee83c06e24))
+* **xai:** add Grok 4.7 strict model presets ([179155f](https://github.com/trevor-nichols/agentrules-architect/commit/179155f5117f0d37cdc449b81d792ff76617411a))
+
+
+### Bug Fixes
+
+* **analysis:** bound repository trees in Phase 3 prompts ([106bbe2](https://github.com/trevor-nichols/agentrules-architect/commit/106bbe259777543ab82af2f1a87d2488e3fe732c))
+* **analysis:** contain invalid Gemini researcher continuations ([71639a1](https://github.com/trevor-nichols/agentrules-architect/commit/71639a186ef801803f6e20cde48e5ef662367f5f))
+* **analysis:** fit Phase 3 summaries and align contributor setup ([9b5089b](https://github.com/trevor-nichols/agentrules-architect/commit/9b5089bfcddd18875f885415b9157ef38883e84b))
+* **analysis:** preserve Phase 1 researcher errors ([90532ef](https://github.com/trevor-nichols/agentrules-architect/commit/90532ef9eba2f75d2fdbdc8e770c48a8a2c4e4ce))
+* **analysis:** validate Gemini tools and tighten token packing ([e20e385](https://github.com/trevor-nichols/agentrules-architect/commit/e20e385dee62a54c13e70fa918ee066659d9e891))
+* **ci:** restore Python 3.11 Linux quality checks ([a5c7861](https://github.com/trevor-nichols/agentrules-architect/commit/a5c7861037acdb30df6771b2d6d5f33530e078bf))
+* **claude-code:** keep runtime settings reads side-effect-free ([c61c10f](https://github.com/trevor-nichols/agentrules-architect/commit/c61c10fa0a4bd74726e674338d3d2e5e168f2297))
+* **deepseek:** preserve native researcher tool turns ([0f111b1](https://github.com/trevor-nichols/agentrules-architect/commit/0f111b120b872716fad9210ae90a91bdd48ddbf1))
+* **gemini:** preserve signed tool turns and add current models ([aecbe61](https://github.com/trevor-nichols/agentrules-architect/commit/aecbe6157f0549ef4528de42864fca9d80150e51))
+* **models:** align CLI lookup, summary caching, and tier labels ([e3258c8](https://github.com/trevor-nichols/agentrules-architect/commit/e3258c82fbb4f8cf3bb21fb969e81024452917c3))
+* **models:** correct reasoning defaults and localize token packing ([e1e2c58](https://github.com/trevor-nichols/agentrules-architect/commit/e1e2c5838a071b778e75d391c717f8f3e1090168))
+* **models:** route DeepSeek Flash aliases and correct Gemini lifecycle ([a5695c4](https://github.com/trevor-nichols/agentrules-architect/commit/a5695c4dc524049b43fd47fd09a3e01aa5757e82))
+* **providers:** honor Claude defaults and isolate DeepSeek replay ([51bef79](https://github.com/trevor-nichols/agentrules-architect/commit/51bef798f0c904f4989347bc928226bc085ebaa0))
+* **providers:** recover tokenizer and Gemini tool failures ([261fbb5](https://github.com/trevor-nichols/agentrules-architect/commit/261fbb5805b640eca093c3fd0f5508855180237e))
+* **providers:** restore compatibility for provider cutovers ([5c0211a](https://github.com/trevor-nichols/agentrules-architect/commit/5c0211a1821d01559157a1fe576909b04424b9b5))
+* **runtime:** budget system prompts and reject Windows batch shims ([7b1e49c](https://github.com/trevor-nichols/agentrules-architect/commit/7b1e49c6b6d785abc08af10933d5e08dad8a0070))
+* **runtime:** preserve phase defaults and settings links ([3561df3](https://github.com/trevor-nichols/agentrules-architect/commit/3561df3d6ae00d1f4e01d95a4e7b2134a53c575b))
+
+
+### Documentation
+
+* **execplan:** archive the November provider refresh ([6fca05f](https://github.com/trevor-nichols/agentrules-architect/commit/6fca05fe929f4f6ebe0b6f3efbe36d3176c02fb6))
+* **execplan:** complete provider model refresh ([1e1d486](https://github.com/trevor-nichols/agentrules-architect/commit/1e1d4860a5a728e0d774e43632c0c101b3def924))
+* **execplan:** plan the November provider model refresh ([3618d1f](https://github.com/trevor-nichols/agentrules-architect/commit/3618d1f93a5d824c72c2525ffc1d3b9894d77ffd))
+* **providers:** audit current models and API contracts ([140c198](https://github.com/trevor-nichols/agentrules-architect/commit/140c19836d7ef49dda999bbec2fda4a7905a29bc))
+* **providers:** decide optional transport migrations ([4509d5e](https://github.com/trevor-nichols/agentrules-architect/commit/4509d5ebb557c473ed8456058e05212bb48a1fd0))
+* **providers:** plan October model and API refresh ([875f3f9](https://github.com/trevor-nichols/agentrules-architect/commit/875f3f9686a9721866e225dd9b63579f5a95616c))
+
 ## [4.3.0](https://github.com/trevor-nichols/agentrules-architect/compare/v4.2.1...v4.3.0) (2026-08-30)
 
 
