@@ -604,6 +604,11 @@ def _gpt5_responses_model(
     )
 
 
+GPT6_3_ASTRA_DEFAULT = _gpt5_responses_model(
+    "gpt-6.3-astra",
+    reasoning=ReasoningMode.MEDIUM,
+    text_verbosity="medium",
+)
 GPT6_2_ASTRA_DEFAULT = _gpt5_responses_model(
     "gpt-6.2-astra",
     reasoning=ReasoningMode.MEDIUM,

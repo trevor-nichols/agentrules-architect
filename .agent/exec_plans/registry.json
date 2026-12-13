@@ -519,6 +519,37 @@
         "docs"
       ],
       "updated": "2026-11-27"
+    },
+    {
+      "breaking": false,
+      "created": "2026-12-13",
+      "depends_on": [],
+      "domain": "cross-cutting",
+      "id": "EP-20261213-001",
+      "kind": "feature",
+      "links": {
+        "docs": "docs/provider-model-lifecycle.md",
+        "issue": "",
+        "pr": ""
+      },
+      "migration": false,
+      "owner": "@codex",
+      "path": ".agent/exec_plans/active/astra-gemini-4/EP-20261213-001_astra-gemini-4.md",
+      "risk": "low",
+      "status": "active",
+      "supersedes": [],
+      "tags": [
+        "openai",
+        "gemini"
+      ],
+      "title": "Add GPT-6.3 Astra and preserve Gemini 4 Argon selections",
+      "touches": [
+        "agents",
+        "cli",
+        "tests",
+        "docs"
+      ],
+      "updated": "2026-12-13"
     }
   ],
   "schema_version": 1

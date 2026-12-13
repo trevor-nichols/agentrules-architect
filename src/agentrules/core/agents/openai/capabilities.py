@@ -50,22 +50,19 @@ def _reasoning_model(
     )
 
 
+_GPT6_REASONING_REQUIRED = _reasoning_model(
+    total=1_050_000, output=128_000, efforts=_GPT6_REASONING_EFFORTS
+)
+
 # Wire IDs are exact. Direct API presets are reviewed here; moving Codex model
 # names remain owned by the local app-server catalog.
 OPENAI_MODEL_CAPABILITIES: Mapping[str, OpenAIModelCapabilities] = MappingProxyType({
-    "gpt-6.2-astra": _reasoning_model(
-        total=1_050_000, output=128_000, efforts=_GPT6_REASONING_EFFORTS
-    ),
-    "gpt-6.2-sol": _reasoning_model(
-        total=1_050_000, output=128_000, efforts=_GPT6_REASONING_EFFORTS
-    ),
+    "gpt-6.3-astra": _GPT6_REASONING_REQUIRED,
+    "gpt-6.2-astra": _GPT6_REASONING_REQUIRED,
+    "gpt-6.2-sol": _GPT6_REASONING_REQUIRED,
     "gpt-6.1-terra": _reasoning_model(total=1_050_000, output=128_000, efforts=_GPT6_ALL_EFFORTS),
-    "gpt-6-astra": _reasoning_model(
-        total=1_050_000, output=128_000, efforts=_GPT6_REASONING_EFFORTS
-    ),
-    "gpt-6.1-sol": _reasoning_model(
-        total=1_050_000, output=128_000, efforts=_GPT6_REASONING_EFFORTS
-    ),
+    "gpt-6-astra": _GPT6_REASONING_REQUIRED,
+    "gpt-6.1-sol": _GPT6_REASONING_REQUIRED,
     "gpt-6-sol": _reasoning_model(total=1_050_000, output=128_000, efforts=_GPT6_ALL_EFFORTS),
     "gpt-6-luna": _reasoning_model(total=1_050_000, output=128_000, efforts=_GPT6_ALL_EFFORTS),
     "gpt-5.6": _reasoning_model(total=1_050_000, output=128_000, efforts=_GPT6_ALL_EFFORTS),

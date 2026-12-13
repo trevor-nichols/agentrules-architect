@@ -122,6 +122,7 @@ from agentrules.core.types.models import (
     GPT6_1_TERRA_DEFAULT,
     GPT6_2_ASTRA_DEFAULT,
     GPT6_2_SOL_DEFAULT,
+    GPT6_3_ASTRA_DEFAULT,
     GPT6_ASTRA_DEFAULT,
     GPT6_LUNA_DEFAULT,
     GPT6_SOL_DEFAULT,
@@ -434,6 +435,11 @@ def _claude_code_runtime_managed_preset(
 
 
 BASE_MODEL_PRESETS: dict[str, PresetDefinition] = {
+    **_gpt6_presets(
+        key_prefix="gpt63-astra",
+        family_label="GPT-6.3 Astra",
+        base_config=GPT6_3_ASTRA_DEFAULT,
+    ),
     **_gpt6_presets(
         key_prefix="gpt62-astra",
         family_label="GPT-6.2 Astra",

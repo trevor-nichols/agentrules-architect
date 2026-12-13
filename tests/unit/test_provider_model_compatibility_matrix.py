@@ -43,6 +43,7 @@ LATEST_MODEL_CONTRACTS = (
             ("responses", effort),
         )
         for prefix, model_name, efforts in (
+            ("gpt63-astra", "gpt-6.3-astra", ("low", "medium", "high", "xhigh", "max")),
             ("gpt6-astra", "gpt-6-astra", ("low", "medium", "high", "xhigh", "max")),
             ("gpt61-sol", "gpt-6.1-sol", ("low", "medium", "high", "xhigh", "max")),
             ("gpt6-sol", "gpt-6-sol", ("none", "low", "medium", "high", "xhigh", "max")),
