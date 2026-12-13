@@ -93,22 +93,33 @@ def test_model_picker_group_choice_shows_variant_summary_and_defaults_to_group()
     assert state.default_value == group_choice.value
 
 
-def test_gemini_argon_picker_discloses_paid_tier_on_model_group() -> None:
+def test_gemini_picker_hides_argon_except_for_saved_selection_and_discloses_redirect() -> None:
     presets = [
-        model_presets.get_preset_info(key)
-        for key in ("gemini-4-argon", "gemini-4-argon-reasoning-low", "gemini-4-argon-reasoning-high")
+        preset
+        for preset in model_presets.get_available_presets_for_phase("phase3", {ModelProvider.GEMINI.value: True})
+        if preset.key.startswith(("gemini-4-argon", "gemini-4-carbon"))
     ]
-    assert all(preset is not None for preset in presets)
+    fresh = filter_deprecated_presets_for_selection(presets, preserved_key=None)
+    assert {preset.key for preset in fresh} == {
+        "gemini-4-carbon",
+        "gemini-4-carbon-reasoning-low",
+        "gemini-4-carbon-reasoning-high",
+    }
+    saved = "gemini-4-argon-reasoning-high"
     state = build_model_choice_state(
-        [preset for preset in presets if preset is not None],
-        current_key=None,
+        filter_deprecated_presets_for_selection(presets, preserved_key=saved),
+        current_key=saved,
         default_key=None,
         include_reset=False,
         reset_title="Reset",
     )
 
     paid_group = next(choice for choice in state.choices if choice.value in state.group_selection_map)
-    assert "Gemini 4 Argon [Paid Tier]" in str(paid_group.title)
+    assert "Gemini 4 Carbon [Paid Tier]" in str(paid_group.title)
+    current = next(choice for choice in state.choices if choice.value == saved)
+    assert "Gemini 4 Argon [Paid Tier]" in str(current.title)
+    assert "Carbon" in str(current.title) and "2026-12-15" in str(current.title)
+    assert "[deprecated]" in str(current.title)
 
 
 def test_compact_model_label_removes_provider_prefixes() -> None:

@@ -10,6 +10,7 @@ import pytest
 from google.genai import types as genai_types
 from google.protobuf.struct_pb2 import Struct
 
+from agentrules.config.agents import MODEL_PRESETS
 from agentrules.core.agents.base import ReasoningMode
 from agentrules.core.agents.gemini import GeminiAgent, GeminiArchitect
 from agentrules.core.agents.gemini.client import build_gemini_client, generate_content_async
@@ -117,6 +118,41 @@ async def test_gemini_sdk_applies_request_timeout_without_changing_api_version(
     request, = gemini_wire_requests
     assert request.url.path == f"/{expected_version}/models/gemini-4-argon:generateContent"
     assert request.extensions["timeout"]["read"] == 1200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("preset_key", "model", "expected_level"),
+    [
+        ("gemini-4-carbon", "gemini-4-carbon", "MEDIUM"),
+        ("gemini-4-hydrogen-reasoning-xhigh", "gemini-4-hydrogen", "XHIGH"),
+        ("gemini-4-neon-reasoning-xhigh", "gemini-4-neon", "XHIGH"),
+    ],
+)
+async def test_gemini4_sdk_sends_thinking_tools_and_phase_schema(
+    gemini_wire_requests: list[httpx2.Request], preset_key: str, model: str, expected_level: str
+) -> None:
+    config = MODEL_PRESETS[preset_key]["config"]
+    architect = GeminiArchitect(model_name=config.model_name, reasoning=config.reasoning)
+    assert architect.client is not None
+    try:
+        await architect.analyze(
+            {"formatted_prompt": "Plan the analysis", "_structured_output_phase": "phase2"},
+            tools=[{"type": "function", "function": {"name": "lookup", "description": "Lookup a package"}}],
+        )
+    finally:
+        architect.client.close()
+
+    request, = [req for req in gemini_wire_requests if req.url.path.endswith(":generateContent")]
+    assert request.url.path == f"/v1beta/models/{model}:generateContent"
+    sent = json.loads(request.content)
+    assert sent["tools"][0]["functionDeclarations"][0]["name"] == "lookup"
+    generation = sent["generationConfig"]
+    thinking = generation["thinkingConfig"]
+    assert thinking.get("thinking_level", thinking.get("thinkingLevel")) == expected_level
+    assert generation["maxOutputTokens"] == 65_536
+    assert generation["responseMimeType"] == "application/json"
+    assert "agents" in generation["responseJsonSchema"]["properties"]
 
 
 class _GeminiFakeModelsService:

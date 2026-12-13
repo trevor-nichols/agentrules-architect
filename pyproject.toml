@@ -38,6 +38,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+  # Transport tests use OpenAI's HTTPX2 client and the typed GPT-6.3 catalog.
+  "openai>=3.67.0",
   "pytest",
   "pytest-asyncio",
   "pytest-mock",

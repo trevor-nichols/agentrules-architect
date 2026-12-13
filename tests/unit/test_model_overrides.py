@@ -185,6 +185,21 @@ class ModelOverrideTestCase(unittest.TestCase):
                 ("gemini-3.5-flash-lite-reasoning-medium", "gemini-3.5-flash-lite", ReasoningMode.MEDIUM, None),
             ),
             (
+                date(2026, 12, 15),
+                ("gemini-4-argon", "gemini-4-argon", ReasoningMode.MEDIUM, None),
+                ("gemini-4-carbon", "gemini-4-carbon", ReasoningMode.MEDIUM, None),
+            ),
+            (
+                date(2026, 12, 15),
+                ("gemini-4-argon-reasoning-low", "gemini-4-argon", ReasoningMode.LOW, None),
+                ("gemini-4-carbon-reasoning-low", "gemini-4-carbon", ReasoningMode.LOW, None),
+            ),
+            (
+                date(2026, 12, 15),
+                ("gemini-4-argon-reasoning-high", "gemini-4-argon", ReasoningMode.HIGH, None),
+                ("gemini-4-carbon-reasoning-high", "gemini-4-carbon", ReasoningMode.HIGH, None),
+            ),
+            (
                 date(2027, 1, 22),
                 ("claude-opus-4.5", "claude-opus-4-5-20251101", ReasoningMode.DISABLED, None),
                 ("claude-opus-5.5-reasoning-low", "claude-opus-5-5", ReasoningMode.DYNAMIC, "low"),

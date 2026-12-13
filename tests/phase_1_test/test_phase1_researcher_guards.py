@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 from openai import OpenAI
 
 from agentrules.config.prompts.phase_1_prompts import (
@@ -172,11 +172,11 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
         turns = [first_turn, second_turn, final_turn]
         sent: list[dict[str, Any]] = []
 
-        def fake_provider(request: httpx.Request) -> httpx.Response:
+        def fake_provider(request: httpx2.Request) -> httpx2.Response:
             self.assertEqual(request.url.path, "/v1/chat/completions")
             index = len(sent)
             sent.append(json.loads(request.content))
-            return httpx.Response(200, json={
+            return httpx2.Response(200, json={
                 "id": f"test-completion-{index}",
                 "choices": [{
                     "index": 0,
@@ -196,7 +196,7 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
         with OpenAI(
             api_key="test-token",
             base_url="https://example.test/v1",
-            http_client=httpx.Client(transport=httpx.MockTransport(fake_provider)),
+            http_client=httpx2.Client(transport=httpx2.MockTransport(fake_provider)),
         ) as client, patch(
             "agentrules.core.analysis.phase_1.get_architect_for_phase", side_effect=_stub_architect_factory,
         ), patch(
@@ -236,10 +236,10 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
         partial_content = "Starting another search."
         sent = 0
 
-        def fake_provider(_request: httpx.Request) -> httpx.Response:
+        def fake_provider(_request: httpx2.Request) -> httpx2.Response:
             nonlocal sent
             sent += 1
-            return httpx.Response(200, json={
+            return httpx2.Response(200, json={
                 "id": f"test-completion-{sent}",
                 "choices": [{
                     "index": 0,
@@ -265,7 +265,7 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
             OpenAI(
                 api_key="test-token",
                 base_url="https://example.test/v1",
-                http_client=httpx.Client(transport=httpx.MockTransport(fake_provider)),
+                http_client=httpx2.Client(transport=httpx2.MockTransport(fake_provider)),
             ) as client,
             patch("agentrules.core.analysis.phase_1.get_architect_for_phase", side_effect=_stub_architect_factory),
             patch("agentrules.core.analysis.phase_1.get_researcher_architect", return_value=researcher),
@@ -292,7 +292,7 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
             "type": "function",
             "function": {"name": "tavily_web_search", "arguments": '{"query": "flask"}'},
         }
-        provider_response = httpx.Response(200, json={
+        provider_response = httpx2.Response(200, json={
             "id": "invalid-deepseek-turn",
             "choices": [{
                 "index": 0,
@@ -300,7 +300,7 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
                 "message": {"role": "assistant", "content": None, "tool_calls": [tool_call]},
             }],
         })
-        transport = httpx.MockTransport(lambda _request: provider_response)
+        transport = httpx2.MockTransport(lambda _request: provider_response)
         search = AsyncMock(return_value='{"results": []}')
         required_agents = [
             SimpleNamespace(analyze=AsyncMock(return_value={"agent": name, "findings": {}}))
@@ -312,7 +312,7 @@ class Phase1ResearcherGuardrailsTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             OpenAI(api_key="test-token", base_url="https://example.test/v1",
-                   http_client=httpx.Client(transport=transport)) as client,
+                   http_client=httpx2.Client(transport=transport)) as client,
             patch("agentrules.core.analysis.phase_1.get_architect_for_phase", side_effect=required_agents),
             patch("agentrules.core.analysis.phase_1.get_researcher_architect", return_value=researcher),
             patch("agentrules.core.analysis.phase_1._run_tavily_search", new=search),

@@ -137,6 +137,7 @@ def test_openai_preset_input_budgets_reserve_output_and_margin():
         "gpt-5.3-codex": 272_000,
         "gpt55-default": 922_000,
         "gpt6-astra-default": 922_000,
+        "gpt63-astra-default": 922_000,
         "gpt61-sol-default": 922_000,
         "gpt6-sol-default": 922_000,
         "gpt6-luna-default": 922_000,

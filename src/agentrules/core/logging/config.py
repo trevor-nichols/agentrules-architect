@@ -70,7 +70,8 @@ def configure_logging(
     if not any(isinstance(f, VendorNoiseFilter) for f in root_logger.filters):
         root_logger.addFilter(VendorNoiseFilter())
 
-    for name in filtered_loggers or ("openai", "httpx", "httpcore", "anthropic", "google", "genai"):
+    default_loggers = ("openai", "httpx", "httpcore", "httpx2", "httpcore2", "anthropic", "google", "genai")
+    for name in filtered_loggers or default_loggers:
         logging.getLogger(name).setLevel(logging.WARNING)
 
     return project_logger
