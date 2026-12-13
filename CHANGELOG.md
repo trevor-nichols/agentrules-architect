@@ -1,5 +1,23 @@
 # Changelog
 
+## [4.4.1](https://github.com/trevor-nichols/agentrules-architect/compare/v4.4.0...v4.4.1) (2026-12-13)
+
+
+### Features
+
+* **models:** add GPT-6.3 Astra and handle the Gemini Argon redirect ([3c35547](https://github.com/trevor-nichols/agentrules-architect/commit/3c355475d5f12f8e8568a7c92cb104aa3ead3beb))
+* **openai:** add GPT-6.3 Astra presets for the Responses API ([f49f01a](https://github.com/trevor-nichols/agentrules-architect/commit/f49f01a7e2e647c51c7adc66fb61f452a06dd12b))
+
+
+### Bug Fixes
+
+* **gemini:** preserve Argon thinking levels on the Carbon redirect ([976852b](https://github.com/trevor-nichols/agentrules-architect/commit/976852b6797737367551d3860c594e603cffea80))
+
+
+### Miscellaneous Chores
+
+* **release:** target 4.4.1 patch release ([f0063a4](https://github.com/trevor-nichols/agentrules-architect/commit/f0063a40e31ef1a02acff6488375a4ce3dfdbb26))
+
 ## [4.4.0](https://github.com/trevor-nichols/agentrules-architect/compare/v4.3.0...v4.4.0) (2026-12-06)
 
 
