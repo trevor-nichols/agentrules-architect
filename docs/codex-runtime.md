@@ -75,9 +75,9 @@ Notes:
 - `Codex: <model>` options and their reasoning efforts come from live app-server `model/list` output and track runtime model availability directly
 - The `Codex runtime default` choice follows whichever catalog model the installed runtime and account mark as default
 - Known effort labels are ordered consistently; new short lowercase effort labels advertised by the runtime remain selectable instead of being silently dropped
-- GPT-6.2 Astra and Sol require Codex CLI 0.166.0 or later. Model and effort availability follows the runtime catalog for your account. [Codex model requirements](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex)
+- With ChatGPT sign-in, use Codex CLI 0.177.1 or later for GPT-6.3 Astra. GPT-6.2 Astra and Sol require 0.166.0 or later. Access rolls out by account and workspace. [Codex model requirements](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex)
 
-If a GPT-6.2 model is missing, check the executable shown in **Settings → Codex runtime**. Run
+If a model is missing, check the executable shown in **Settings → Codex runtime**. Run
 `codex --version` when the configured executable comes from `PATH`. For a custom setting, run
 `"/path/to/configured/codex" --version` using that path. After updating the executable if needed, refresh
 runtime status with the same `CODEX_HOME` strategy and account. The model picker will offer the models

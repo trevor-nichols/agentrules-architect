@@ -534,9 +534,9 @@
       },
       "migration": false,
       "owner": "@codex",
-      "path": ".agent/exec_plans/active/astra-gemini-4/EP-20261213-001_astra-gemini-4.md",
+      "path": ".agent/exec_plans/complete/2026/12/13/EP-20261213-001_astra-gemini-4/EP-20261213-001_astra-gemini-4.md",
       "risk": "low",
-      "status": "active",
+      "status": "done",
       "supersedes": [],
       "tags": [
         "openai",

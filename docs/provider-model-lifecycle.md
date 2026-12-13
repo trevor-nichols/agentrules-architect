@@ -4,15 +4,25 @@ This guide records model-selection and lifecycle constraints that affect AgentRu
 
 ## Direct OpenAI API
 
-The direct API presets include GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6.1 Sol, GPT-6 Astra,
-GPT-6 Sol, and GPT-6 Luna. AgentRules uses the Responses API with function calling and structured
-outputs on the existing OpenAI Python SDK requirement (`openai>=2.45.0`). These models have a
-1,050,000-token context and a 128,000-token output limit. AgentRules budgets 922,000 input tokens
-before its packing margin.
+Select **GPT-6.3 Astra** in `agentrules configure --models` for any phase. The five saved keys
+`gpt63-astra-low`, `gpt63-astra-default`, `gpt63-astra-high`, `gpt63-astra-xhigh`, and
+`gpt63-astra-max` send `gpt-6.3-astra` with fixed reasoning effort. The default variant sends
+`medium`. AgentRules rejects `none` and `minimal` before dispatch. The presets omit Pro mode,
+Ultrafast service and the separate persistent reasoning beta, which requires omitting effort.
+[Astra model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra) ·
+[Migration guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra)
 
-All seven models accept `low`, `medium`, `high`, `xhigh`, and `max` reasoning. GPT-6.1 Terra,
-GPT-6 Sol, and GPT-6 Luna also accept `none`. AgentRules rejects unsupported effort or transport
-combinations before dispatch.
+GPT-6.2 Astra and Sol, GPT-6.1 Terra and Sol, and GPT-6 Astra, Sol and Luna remain available.
+All direct GPT-6 presets use Responses with function calling and structured outputs. Each reserves
+128,000 output tokens within a 1,050,000-token window, leaving 922,000 input tokens before the
+packing margin. All accept the five fixed efforts above. GPT-6.1 Terra, GPT-6 Sol, and GPT-6 Luna
+also accept `none`.
+
+The runtime still accepts `openai>=2.45.0`. The development extra requires
+[3.67.0](https://github.com/openai/openai-python/releases/tag/v3.67.0) for the typed Astra model ID,
+and the lockfile selects [3.68.0](https://github.com/openai/openai-python/releases/tag/v3.68.0).
+OpenAI 3 uses [HTTPX2](https://github.com/openai/openai-python/releases/tag/v3.0.0). Use an
+`httpx2.Client` for custom transports with that SDK, including DeepSeek and xAI client overrides.
 
 GPT-5.6 Sol remains the AgentRules phase default pending representative project evaluation. Its Terra and
 Luna tiers, plus GPT-5.5, remain explicit rollback choices. GPT-5.6 tiers also have a 922,000-token input
@@ -34,10 +44,9 @@ Scheduled retirement mappings keep the original API model until the documented s
 resolve the saved key directly to an active preset. The picker shows the effective replacement for a
 deprecated saved selection and hides deprecated presets from new choices.
 
-On December 11, 2026, saved GPT-5 and o3 presets switch to GPT-6.1 Sol, and GPT-5 Mini presets switch
-to GPT-6.1 Terra. The replacement keeps the saved effort where supported. The `gpt5-minimal` preset
-switches to `low` because GPT-6.1 Sol requires at least low reasoning. Before the cutover, GPT-5 Mini
-uses a 272,000-token input ceiling before the packing margin.
+Since December 11, 2026, AgentRules has routed saved GPT-5 and o3 presets to GPT-6.1 Sol and
+GPT-5 Mini presets to GPT-6.1 Terra. These mappings preserve the saved effort where supported.
+The `gpt5-minimal` preset uses `low` because GPT-6.1 Sol requires at least low reasoning.
 
 GPT-4.1 temperature presets switch to the GPT-6 Luna default on January 14, 2027. On April 1, 2027,
 GPT-5.1 and GPT-5.3-Codex switch to GPT-6 Sol, and GPT-5.4 Nano switches to GPT-6 Luna.
@@ -230,18 +239,26 @@ Official references:
 
 ## Google Gemini API
 
-Choose a Gemini 4 preset in `agentrules configure --models`.
+Choose a Gemini 4 preset in `agentrules configure --models`. The model ID is also the key for
+its default thinking level. For another level, append `-reasoning-<level>`, for example
+`gemini-4-neon-reasoning-xhigh`. See [Developer API tiers](https://aistudio.google.com/docs/pricing).
 
 | Wire model | Supported thinking levels | Preset default | Gemini Developer API tier |
 | --- | --- | --- | --- |
 | `gemini-4-carbon` | `low`, `medium`, `high` | `medium` | Paid |
 | `gemini-4-hydrogen` | `low`, `medium`, `high`, `xhigh` | `high` | Free or paid |
 | `gemini-4-neon` | `low`, `medium`, `high`, `xhigh` | `high` | Paid |
-| `gemini-4-argon` | `low`, `medium`, `high` | `medium` | Paid |
+
+**Saved Argon selections.** Google [deprecated Argon](https://aistudio.google.com/docs/deprecations#gemini-4-models)
+and will serve requests to its API ID with **Carbon at Carbon rates** from December 15, 2026.
+AgentRules hides Argon from new choices. Existing selections send `gemini-4-argon` through
+December 14 UTC. Starting December 15 UTC, they send `gemini-4-carbon` with the same low, medium
+or high thinking level. The saved Argon key stays in the configuration file. To change models
+before the transition, choose Carbon, Neon or Hydrogen explicitly.
 
 AgentRules requires `google-genai>=3.3.0` for the native `XHIGH` thinking level. The lockfile pins
-3.6.1. AgentRules validates the exact level before sending the request. Gemini 4 rejects minimal
-and disabled thinking.
+[3.9.0](https://github.com/googleapis/python-genai/releases/tag/v3.9.0). AgentRules validates
+the exact level before sending the request. Gemini 4 rejects minimal and disabled thinking.
 
 Gemini 4 shares a 1,048,576-token window across input, thinking, and output. AgentRules reserves
 65,536 tokens for generation and caps packed input at 983,040 tokens before the safety margin. The
@@ -315,7 +332,8 @@ Official references:
 
 Codex and Claude Code are runtime providers, not static API model catalogs. Codex choices and reasoning
 efforts come from app-server `model/list`; the runtime default follows the installed build and account.
-GPT-6.2 Astra and Sol require Codex CLI 0.166.0 or later. Check the exact configured executable and
+With ChatGPT sign-in, use Codex CLI 0.177.1 or later for GPT-6.3 Astra. GPT-6.2 Astra and Sol
+require 0.166.0 or later. Check the exact configured executable and
 refresh its account-specific catalog using the [Codex runtime guide](codex-runtime.md).
 AgentRules preserves new short lowercase effort values reported by that catalog, including values newer
 than the application, but rejects malformed tokens. It does not add static Codex GPT-5.6 presets.
