@@ -203,6 +203,17 @@ DEPRECATED_PRESETS: dict[str, PresetDeprecationInfo] = {
         replacement_key="deepseek-flash-non-reasoning",
         reason="DeepSeek retired V4 Flash; canonical deepseek-flash serves V4.1 Flash.",
     ),
+    **{
+        f"gemini-4-argon{suffix}": PresetDeprecationInfo(
+            retirement_date=agent_settings.GEMINI_4_ARGON_REDIRECT_DATE,
+            retirement_replacement_key=f"gemini-4-carbon{suffix}",
+            reason=(
+                f"From {agent_settings.GEMINI_4_ARGON_REDIRECT_DATE}, Google routes Gemini 4 Argon "
+                "to Gemini 4 Carbon at Carbon rates with the same thinking level."
+            ),
+        )
+        for suffix in ("", "-reasoning-low", "-reasoning-high")
+    },
     "gemini-pro": PresetDeprecationInfo(
         retirement_date=date(2026, 12, 1),
         retirement_replacement_key="gemini-3.8-flash",

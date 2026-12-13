@@ -7,6 +7,7 @@ the `MODEL_CONFIG` dictionary.
 Users can specify a different model for each phase and whether to use reasoning.
 """
 
+from datetime import date
 from typing import TypedDict
 
 from agentrules.core.agents.anthropic.capabilities import resolve_capability_profile as resolve_anthropic_profile
@@ -298,7 +299,12 @@ def _preset(
     )
 
 
-def _gemini_4_presets(base_config: ModelConfig, *, paid_only: bool = False) -> dict[str, PresetDefinition]:
+GEMINI_4_ARGON_REDIRECT_DATE = date(2026, 12, 15)
+
+
+def _gemini_4_presets(
+    base_config: ModelConfig, *, paid_only: bool = False, lifecycle_label: str = ""
+) -> dict[str, PresetDefinition]:
     profile = resolve_capability_profile(base_config.model_name)
     access_label = " [Paid Tier]" if paid_only else ""
     access_note = " Requires a paid Gemini API tier." if paid_only else ""
@@ -313,7 +319,7 @@ def _gemini_4_presets(base_config: ModelConfig, *, paid_only: bool = False) -> d
         )
         presets[f"{base_config.model_name}{suffix}"] = _preset(
             config=base_config._replace(reasoning=reasoning),
-            label=f"{profile.display_name}{access_label} ({thinking_label} Thinking)",
+            label=f"{profile.display_name}{access_label}{lifecycle_label} ({thinking_label} Thinking)",
             description=description,
             provider=ModelProvider.GEMINI,
         )
@@ -493,7 +499,9 @@ BASE_MODEL_PRESETS: dict[str, PresetDefinition] = {
         description="Gemini 3.8 Flash with high thinking.",
         provider=ModelProvider.GEMINI,
     ),
-    **_gemini_4_presets(GEMINI_4_ARGON, paid_only=True),
+    **_gemini_4_presets(
+        GEMINI_4_ARGON, paid_only=True, lifecycle_label=f" [→ Carbon {GEMINI_4_ARGON_REDIRECT_DATE}]"
+    ),
     **_gemini_4_presets(GEMINI_4_CARBON, paid_only=True),
     **_gemini_4_presets(GEMINI_4_HYDROGEN),
     **_gemini_4_presets(GEMINI_4_NEON, paid_only=True),

@@ -32,18 +32,24 @@ Operators can select GPT-6.3 Astra per phase in `agentrules configure --models` 
 
 - [x] (2026-12-13 14:40Z) Compared both official model catalogs and checked installed SDK versions against the lockfile.
 - [x] (2026-12-13 14:42Z) Verified the five direct Astra choices and rejection of unsupported efforts.
-- [ ] Verify Argon selection, disclosure and date-based routing for each effort.
+- [x] (2026-12-13 14:44Z) Verified Argon selection, disclosure and routing for each effort on December 14, 15 and 16.
+- [x] (2026-12-13 14:46Z) Compared the locked SDKs with the latest releases in an isolated Python 3.11 environment.
+- [ ] Refresh the SDK lock and update OpenAI client mocks to use HTTPX2.
 - [ ] Refresh references and validate the branch offline.
 
 ## Surprises & Discoveries
 
 The registry already contains Carbon, Hydrogen and Neon with the documented levels. The newer Live and transcription models serve other workloads. The local references in `internal-docs/integrations/` are ignored by Git. The tracked structured output guide still describes a Gemini 3 restriction.
 
+The original lock and an isolated install with OpenAI 3.68.0 and Google Gen AI 3.9.0 each passed 1,270 tests. With the new SDK, Pyright caught four test clients using the old HTTPX type. HTTPX2 is the HTTP library OpenAI 3 uses for requests.
+
 ## Decision Log
 
 On 2026-12-13 @codex chose the existing Responses API with fixed effort. OpenAI's persistent reasoning beta uses a different request without fixed effort. GPT-5.6 Sol remains the phase default. Codex discovers models through the local app-server, so its catalog remains independent of API presets.
 
 On 2026-12-13 @codex chose the existing UTC retirement mechanism for Argon. Argon and Carbon accept the same three levels and share the same token limits. Users can keep their saved keys without modifying settings files.
+
+On 2026-12-13 @codex chose to refresh the locked SDKs after comparing versions. OpenAI 3.67 introduced named Astra support. Keep the working runtime minimums and test the current HTTPX2 transport for OpenAI and the providers that share its client.
 
 ## Context and Orientation
 
@@ -77,7 +83,7 @@ Re-run the offline checks freely. To roll back, select an existing preset before
 
 ## Artifacts and Notes
 
-The locked SDKs are OpenAI 2.45.0 and Google Gen AI 3.6.1. Keep API details and source links in `docs/provider-model-lifecycle.md`.
+The original locked SDKs were OpenAI 2.45.0 and Google Gen AI 3.6.1. Keep API details and source links in `docs/provider-model-lifecycle.md`.
 
 ## Interfaces and Dependencies
 
@@ -85,6 +91,8 @@ Reuse `OpenAIModelCapabilities`, `ModelConfig` and `PresetDeprecationInfo.runtim
 
 ## Outcomes & Retrospective
 
-The three new Astra request cases failed before registration. All 197 targeted request, compatibility and token packing tests passed after registration. Gemini verification is pending.
+The three new Astra request cases failed before registration. All 197 targeted request, compatibility and token packing tests passed after registration. The targeted Gemini and picker run passed 168 tests and 45 subtests.
 
 Revision on 2026-12-13 by @codex scoped the work to the missing direct model and upcoming Argon redirect.
+
+Revision on 2026-12-13 by @codex added the SDK comparison and HTTP client checks following the version review.
