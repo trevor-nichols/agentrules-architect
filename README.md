@@ -173,6 +173,7 @@ See [docs/codex-runtime.md](docs/codex-runtime.md) and [docs/claude-code-runtime
 - `agentrules analyze /path/to/project --rules-filename CLAUDE.md` – one-run override for output rules filename.
 - `agentrules snapshot generate [path]` – create (or refresh) `SNAPSHOT.md` in the current directory by default.
 - `agentrules snapshot sync [path]` – sync an existing snapshot as project files evolve (also creates if missing).
+- `agentrules execplan init [--root PATH]` – create missing planning guides and the ExecPlan registry without overwriting existing files.
 - `agentrules execplan new "Title"` – create a new ExecPlan markdown file under `.agent/exec_plans/active/<slug>/`.
 - `agentrules execplan complete EP-YYYYMMDD-NNN [--date YYYYMMDD]` – move a full ExecPlan directory under `.agent/exec_plans/complete/YYYY/MM/DD/EP-YYYYMMDD-NNN_<slug>/`.
 - `agentrules execplan list [--path]` – list active ExecPlans with compact milestone progress (`completed/total`).
@@ -206,6 +207,23 @@ Why this exists:
 - Make progress and remaining scope visible at a glance.
 - Reduce regressions by forcing explicit sequencing, verification, and rollback thinking.
 - Preserve design decisions and rationale in one canonical place.
+
+### Initialize a repository
+
+Run `agentrules execplan init` from the repository root, or pass `--root /path/to/project`. This sets up three files without running analysis or creating a plan.
+
+```text
+.agent/
+├── PLANS.md
+├── exec_plans/
+│   └── registry.json
+└── templates/
+    └── MILESTONE_TEMPLATE.md
+```
+
+Each file is reported as `Created` or `Skipped`. Rerunning the command succeeds even when all three files exist. A missing registry starts empty in a new project and includes any existing ExecPlans in an established project. To refresh an existing registry, run `agentrules execplan-registry update`.
+
+### Create and manage plans
 
 ExecPlans and milestones use canonical IDs and deterministic file locations:
 
