@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentrules"
-version = "4.3.0"
+version = "4.4.2"
 description = "AGENTS.md/CLAUDE.md generator and ExecPlan harness for coding agents"
 readme = "README.md"
 authors = [{name = "trevor-nichols"}]
@@ -21,7 +21,7 @@ dependencies = [
   "anthropic>=0.78.0,<2.0.0",
   "rich",
   "openai>=2.45.0",
-  "google-genai>=2.30.1",
+  "google-genai>=3.3.0",
   "protobuf>=4.25",
   "python-dotenv",
   "tavily-python>=0.7.14",
@@ -32,12 +32,14 @@ dependencies = [
   "PyYAML>=6.0",
   "tomli; python_version < '3.11'",
   "tomli-w",
-  "tiktoken>=0.7.0",
-  "claude-agent-sdk>=0.2.165",
+  "tiktoken>=0.14.0",
+  "claude-agent-sdk>=0.2.180",
 ]
 
 [project.optional-dependencies]
 dev = [
+  # Transport tests use OpenAI's HTTPX2 client and the typed GPT-6.3 catalog.
+  "openai>=3.67.0",
   "pytest",
   "pytest-asyncio",
   "pytest-mock",

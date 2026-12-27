@@ -162,6 +162,11 @@ The provider map is `PROVIDER_STRUCTURED_OUTPUT_SPECS` in `src/agentrules/core/u
 
 ### OpenAI
 
+The [GPT-6.3 Astra presets](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+use `client.responses.create` with `instructions`, `reasoning.effort`, and `text.format`.
+Function tools can accompany the schema. The SDK test in
+`tests/unit/agents/test_openai_gpt6_contract.py` checks the serialized request for each fixed effort.
+
 - Request mode: `json_schema` (strong guarantee)
 - Wiring:
   - Responses API: `text.format`
@@ -185,7 +190,7 @@ The provider map is `PROVIDER_STRUCTURED_OUTPUT_SPECS` in `src/agentrules/core/u
 - Wiring:
   - `response_mime_type="application/json"`
   - `response_json_schema=<schema>`
-  - Schema+tools capability gate: on non-Gemini-3 models, phase schema requests automatically disable tools for that request to avoid unsupported request combinations.
+  - The adapter checks `supports_structured_output_with_tools` for the selected model. Gemini 4 Carbon, Neon, Hydrogen and Argon support [combined tools and schemas](https://aistudio.google.com/docs/structured-output?generate-content=true#structured-outputs-with-tools) in preview, as do supported Gemini 3 models. For other profiles, a schema request disables tools for that request.
   - Consolidation safeguard: phase 5 requests disable tool configuration to prevent function-call-only responses from replacing the final report body.
 - Internal docs reference:
   - `internal-docs/integrations/gemini/structured-outputs.md`

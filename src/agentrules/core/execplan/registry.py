@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -24,6 +22,7 @@ from agentrules.core.execplan.paths import (
     is_execplan_complete_path,
     is_execplan_milestone_path,
 )
+from agentrules.core.utils.file_creation.atomic_write import atomic_write_text
 
 FRONT_MATTER_RE = re.compile(r"\A\s*---\s*\n(.*?)\n---\s*(?:\n|$)", re.DOTALL)
 EXECPLAN_ID_RE = re.compile(r"^EP-\d{8}-\d{3}$")
@@ -674,20 +673,13 @@ def summarize_registry_activity(
     )
 
 
+def render_registry(registry: dict[str, Any]) -> str:
+    return json.dumps(registry, indent=2, sort_keys=True) + "\n"
+
+
 def write_registry_atomic(registry: dict[str, Any], output_path: Path) -> Path:
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    temp_fd, temp_path = tempfile.mkstemp(prefix=".registry-", suffix=".json", dir=output_path.parent)
-    try:
-        with os.fdopen(temp_fd, "w", encoding="utf-8") as file_handle:
-            file_handle.write(json.dumps(registry, indent=2, sort_keys=True))
-            file_handle.write("\n")
-            file_handle.flush()
-            os.fsync(file_handle.fileno())
-        os.replace(temp_path, output_path)
-        return output_path
-    finally:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
+    atomic_write_text(output_path, render_registry(registry))
+    return output_path
 
 
 def build_execplan_registry(

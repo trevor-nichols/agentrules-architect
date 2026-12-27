@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from importlib import reload
 from pathlib import Path
 from unittest.mock import patch
@@ -171,9 +172,37 @@ class ConfigServiceTestCase(unittest.TestCase):
     def test_claude_code_defaults_do_not_persist_dedicated_section(self) -> None:
         config = self.config_manager.get_claude_code_config()
 
-        persisted = self.configuration.CONFIG_FILE.read_text(encoding="utf-8")
         self.assertIsNone(config.cli_path)
-        self.assertNotIn("[claude_code]", persisted)
+        self.assertFalse(self.configuration.CONFIG_FILE.exists())
+
+    def test_config_save_updates_target_of_relative_symlink(self) -> None:
+        path = self.configuration.CONFIG_FILE
+        target = path.parent / "dotfiles" / "agentrules.toml"
+        target.parent.mkdir()
+        target.write_text('[claude_code]\ncli_path = "claude"\n', encoding="utf-8")
+        link_destination = target.relative_to(path.parent)
+        path.symlink_to(link_destination)
+
+        self.config_manager.set_claude_code_sanitize_api_key_env(False)
+
+        self.assertEqual(path.readlink(), link_destination)
+        saved = TomlConfigRepository(target).load().claude_code
+        self.assertEqual(saved.cli_path, "claude")
+        self.assertFalse(saved.sanitize_api_key_env)
+
+    def test_failed_config_replace_preserves_existing_settings(self) -> None:
+        self.config_manager.set_claude_code_cli_path("/usr/local/bin/claude")
+        path = self.configuration.CONFIG_FILE
+        original = path.read_bytes()
+
+        with (
+            patch("agentrules.core.utils.file_creation.atomic_write.os.replace", side_effect=OSError("write failed")),
+            self.assertRaisesRegex(OSError, "write failed"),
+        ):
+            self.config_manager.set_claude_code_sanitize_api_key_env(False)
+
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.config_manager.get_claude_code_config().cli_path, "/usr/local/bin/claude")
 
     def test_claude_code_runtime_guardrail_config_persists_non_defaults(self) -> None:
         config = self.config_manager.load()
@@ -528,11 +557,22 @@ class ConfigServiceTestCase(unittest.TestCase):
 
         self.assertEqual(resolved, str(executable.resolve()))
 
-    def test_claude_code_default_prefers_native_windows_executable_over_cmd_shim(self) -> None:
-        cmd_shim = Path(self.temp_dir.name) / "npm" / "claude.cmd"
-        native = Path(self.temp_dir.name) / "native" / "claude.exe"
+    def test_claude_code_windows_default_uses_native_executable_on_absolute_path(self) -> None:
+        root = Path(self.temp_dir.name).resolve()
+        project = root / "project"
+        relative_bin = project / "relative-bin"
+        cmd_shim = root / "npm" / "claude.cmd"
+        native = root / "native" / "claude.exe"
+        cwd_executable = project / "claude.exe"
+        for candidate in (cwd_executable, relative_bin / "claude.exe", cmd_shim, native):
+            candidate.parent.mkdir(parents=True, exist_ok=True)
+            candidate.touch()
+
+        path_entries = ("", ".", relative_bin.name, str(cmd_shim.parent), str(native.parent))
 
         with (
+            chdir(project),
+            patch.dict(os.environ, {"PATH": os.pathsep.join(path_entries)}),
             patch(
                 "agentrules.core.configuration.services.claude_code._resolve_sdk_bundled_executable",
                 return_value=None,
@@ -543,7 +583,7 @@ class ConfigServiceTestCase(unittest.TestCase):
             ),
             patch(
                 "agentrules.core.configuration.services.claude_code.shutil.which",
-                side_effect=lambda command: str(cmd_shim) if command == "claude" else str(native),
+                return_value=str(cwd_executable),
             ),
         ):
             resolved = self.config_manager.resolve_claude_code_executable()
@@ -552,8 +592,11 @@ class ConfigServiceTestCase(unittest.TestCase):
 
     def test_claude_code_default_rejects_windows_cmd_only_installation(self) -> None:
         cmd_shim = Path(self.temp_dir.name) / "npm" / "claude.cmd"
+        cmd_shim.parent.mkdir(parents=True)
+        cmd_shim.touch()
 
         with (
+            patch.dict(os.environ, {"PATH": str(cmd_shim.parent)}),
             patch(
                 "agentrules.core.configuration.services.claude_code._resolve_sdk_bundled_executable",
                 return_value=None,

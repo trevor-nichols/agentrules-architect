@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from agentrules.config.prompts.phase_3_prompts import (
+    fit_phase3_previous_summary,
     format_phase3_prompt,
     format_phase3_repo_runtime_prompt,
     format_phase3_system_prompt,
@@ -188,7 +189,7 @@ class Phase3Analysis:
 
                 # Queue execution (sequential inside)
                 analysis_tasks.append(
-                    self._execute_agent_batches(architect, agent_def, batches, tree, directory)
+                    self._execute_agent_batches(architect, agent_def, batches, directory)
                 )
 
             # Run all analysis tasks in parallel
@@ -213,7 +214,6 @@ class Phase3Analysis:
         architect,
         agent_def: dict,
         batches: list[PackedBatch],
-        tree: list[str],
         directory: Path,
     ) -> dict:
         """Run an individual agent across one or more batches while emitting lifecycle events."""
@@ -248,8 +248,8 @@ class Phase3Analysis:
                     "agent_role": agent_def.get("description", "Analyzing the project"),
                     "assigned_files": batch.assigned_files,
                     "file_contents": batch.file_contents,
-                    "tree_structure": tree,
-                    "previous_summary": prior_summary,
+                    "tree_structure": batch.tree_structure,
+                    "previous_summary": fit_phase3_previous_summary(prior_summary, batch.previous_summary_budget),
                     "cwd": resolved_cwd,
                     "_codex_cwd": resolved_cwd,
                 }
@@ -375,6 +375,7 @@ class Phase3Analysis:
                 PackedBatch(
                     assigned_files=list(agent_def.get("file_assignments", []) or []),
                     file_contents={},
+                    tree_structure="\n".join(tree),
                 )
             ]
 
@@ -391,6 +392,7 @@ class Phase3Analysis:
             files_with_content=file_contents,
             tree=tree,
             model_config=model_config,
+            system_prompt=getattr(architect, "system_prompt", None),
         )
 
     def _should_embed_file_contents(self, architect) -> bool:

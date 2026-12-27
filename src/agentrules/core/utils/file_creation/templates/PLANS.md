@@ -40,8 +40,8 @@ The slug is a short, human-friendly hint. The ID is the real identity.
 
 ### Registry Creation & Update
 
-- Create the `registry.json` using `agentrules execplan-registry build`
-- Update the `registry.json` using `agentrules execplan-registry update`
+- Run `agentrules execplan init` to create missing planning guides and the registry. Existing files are skipped.
+- Run `agentrules execplan-registry build` or `agentrules execplan-registry update` to rebuild the registry from plan metadata.
 
 ### Required YAML front matter (registry source of truth)
 

@@ -2,7 +2,7 @@
 Token-aware packing helpers for Phase 3 file batches.
 
 Goals:
-- Respect provider/model input limits using existing estimators.
+- Respect provider/model input limits using local estimates.
 - Greedily pack file blocks until the next block would exceed the effective limit.
 - Summarize single-file oversize cases so nothing is skipped.
 """
@@ -19,18 +19,21 @@ from agentrules.config import agents as agent_config
 from agentrules.config.prompts.phase_3_prompts import format_phase3_prompt
 from agentrules.core.agents.base import ModelProvider, ReasoningMode
 from agentrules.core.types.models import ModelConfig
-from agentrules.core.utils.token_estimator import compute_effective_limits, estimate_tokens
+from agentrules.core.utils.token_estimator import compute_effective_limits, estimate_model_text_tokens
 
 SummaryFn = Callable[[str], str]
 logger = logging.getLogger("project_extractor")
 
 DEFAULT_UNKNOWN_MAX_INPUT = 128_000
+_TREE_TRUNCATION_NOTICE = "[Repository tree truncated]"
 
 
 @dataclass
 class PackedBatch:
     assigned_files: list[str]
     file_contents: dict[str, str]
+    tree_structure: str
+    previous_summary_budget: int | None = None
 
 
 def _default_summary(text: str, max_chars: int = 2000) -> str:
@@ -41,47 +44,22 @@ def _default_summary(text: str, max_chars: int = 2000) -> str:
     return f"{text[: max_chars]}...\n[truncated summary]"
 
 
-def _estimate_text_tokens(
-    *,
-    provider: ModelProvider,
-    model_name: str,
-    estimator_family: str | None,
-    text: str,
-) -> int:
-    payload: dict[str, object]
-    api: str | None = None
+def _fit_tree(tree: str, budget: int, count_text: Callable[[str], int]) -> tuple[str, int]:
+    """Keep the full tree when it fits, otherwise take a byte-bounded prefix of complete lines."""
+    if not tree or budget <= 0:
+        return "", 0
+    tokens = count_text(tree)
+    if tokens <= budget:
+        return tree, tokens
 
-    if provider == ModelProvider.ANTHROPIC:
-        payload = {
-            "model": model_name,
-            "messages": [{"role": "user", "content": text}],
-        }
-    elif provider == ModelProvider.GEMINI:
-        payload = {"contents": text}
-    elif provider == ModelProvider.OPENAI:
-        payload = {"input": text}
-        api = "responses"
-    else:
-        payload = {"input": text}
-
-    result = estimate_tokens(
-        provider=provider,
-        model_name=model_name,
-        payload=payload,
-        estimator_family=estimator_family,
-        api=api,
-    )
-    if result.estimated is not None:
-        if result.source == "heuristic":
-            return max(result.estimated, len(text.encode("utf-8")))
-        return result.estimated
-
-    conservative = max(len(text.encode("utf-8")), 1)
-    logger.warning(
-        "Token estimate unavailable; using conservative fallback",
-        extra={"provider": provider, "model": model_name, "estimate": conservative},
-    )
-    return conservative
+    notice_size = len(_TREE_TRUNCATION_NOTICE)
+    if notice_size > budget:
+        return "", 0
+    prefix_bytes = tree.encode("utf-8")[: budget - notice_size]
+    prefix, newline, _ = prefix_bytes.rpartition(b"\n")
+    excerpt = (prefix + newline).decode("utf-8") + _TREE_TRUNCATION_NOTICE
+    # Counting each byte as one token conservatively bounds the clipped tree.
+    return excerpt, len(prefix) + len(newline) + notice_size
 
 
 def pack_files_for_phase3(
@@ -89,12 +67,13 @@ def pack_files_for_phase3(
     files_with_content: dict[str, str],
     tree: list[str] | str | None,
     model_config: ModelConfig | None,
+    system_prompt: str | None = None,
     summarizer: SummaryFn | None = None,
 ) -> list[PackedBatch]:
     """
     Greedily pack file contents into batches that respect the model's effective limit.
 
-    - Uses estimate_tokens to approximate the final prompt size.
+    - Uses a local tokenizer to approximate the final prompt size.
     - Starts a new batch when the next file would exceed the effective limit.
     - If a single file is bigger than the effective limit, it is summarized locally first.
     """
@@ -111,6 +90,7 @@ def pack_files_for_phase3(
         getattr(model_config, "max_input_tokens", None),
         getattr(model_config, "safety_margin_tokens", None),
     )
+    tree_text = "\n".join(tree) if isinstance(tree, list) else (tree or "")
 
     # If we have no limit, return a single batch as-is.
     if limit is None:
@@ -118,72 +98,86 @@ def pack_files_for_phase3(
             PackedBatch(
                 assigned_files=list(files_with_content.keys()),
                 file_contents=dict(files_with_content),
+                tree_structure=tree_text,
             )
         ]
     assert effective_limit is not None
 
     provider = model_config.provider
     model_name = model_config.model_name
-    estimator_family = getattr(model_config, "estimator_family", None)
+    use_byte_counts = model_config.estimator_family == "heuristic"
 
-    tree_text = "\n".join(tree) if isinstance(tree, list) else (tree or "")
+    def count_text(text: str) -> int:
+        nonlocal use_byte_counts
+        if not use_byte_counts:
+            estimate = estimate_model_text_tokens(model_name, text)
+            if estimate is not None:
+                return estimate
+
+            use_byte_counts = True
+            logger.warning(
+                "Compatible local tokenizer unavailable for Phase 3 packing; using UTF-8 byte counts",
+                extra={"provider": provider, "model": model_name},
+            )
+        return max(1, len(text.encode("utf-8")))
+
     skeleton = format_phase3_prompt(
-        {"tree_structure": tree_text, "assigned_files": [], "file_contents": {}}
+        {"tree_structure": "", "assigned_files": [], "file_contents": {}}
     )
-    skeleton_tokens = _estimate_text_tokens(
-        provider=provider,
-        model_name=model_name,
-        estimator_family=estimator_family,
-        text=skeleton,
-    )
+    skeleton_tokens = count_text(skeleton)
+    if system_prompt:
+        skeleton_tokens += count_text(system_prompt)
     if skeleton_tokens >= effective_limit:
-        raise ValueError(f"Phase 3 prompt skeleton exceeds the input budget for {model_name}")
+        raise ValueError(f"Phase 3 system prompt and template exceed the input budget for {model_name}")
 
     content_token_cache: dict[tuple[str, str], int] = {}
+    summary_cache: dict[tuple[str, str], str] = {}
 
-    def content_tokens(content: str) -> int:
+    def estimate_content(content: str) -> tuple[tuple[str, str], int]:
         content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
         key = (model_name, content_hash)
         if key not in content_token_cache:
             escaped_content = json.dumps(content, ensure_ascii=False)
-            content_token_cache[key] = _estimate_text_tokens(
-                provider=provider,
-                model_name=model_name,
-                estimator_family=estimator_family,
-                text=escaped_content,
-            )
-        return content_token_cache[key]
+            content_token_cache[key] = count_text(escaped_content)
+        return key, content_token_cache[key]
 
-    def file_tokens(path: str, content: str) -> int:
+    sized_files: dict[str, tuple[str, int]] = {}
+    available = effective_limit - skeleton_tokens
+    file_reserve = available - available // 2
+    for path, original_content in files_with_content.items():
         envelope = json.dumps({"path": path, "content": ""}, ensure_ascii=False)
         envelope += f"\n\n- {path}\n"
-        overhead = _estimate_text_tokens(
-            provider=provider,
-            model_name=model_name,
-            estimator_family=estimator_family,
-            text=envelope,
-        )
-        return content_tokens(content) + overhead + 16
+        overhead = count_text(envelope) + 16
+        file_budget = available - overhead
+        content = original_content
+        key, tokens = estimate_content(content)
+        if tokens > file_budget:
+            if key not in summary_cache:
+                summary_cache[key] = summarizer(original_content)
+            content = summary_cache[key]
+            _, tokens = estimate_content(content)
+            while tokens > file_budget and len(content) > 1:
+                content = content[: max(1, len(content) // 2)]
+                _, tokens = estimate_content(content)
+            if tokens > file_budget:
+                raise ValueError(f"File {path} cannot fit the input budget for {model_name}")
+
+        estimated_tokens = overhead + tokens
+        sized_files[path] = (content, estimated_tokens)
+        file_reserve = max(file_reserve, estimated_tokens)
+
+    # Reserve space for each file or its fitted summary before adding the optional tree.
+    tree_text, tree_tokens = _fit_tree(tree_text, available - file_reserve, count_text)
+    skeleton_tokens += tree_tokens
 
     batches: list[PackedBatch] = []
     current_files: list[str] = []
     current_contents: dict[str, str] = {}
     running_tokens = skeleton_tokens
 
-    for path, original_content in files_with_content.items():
-        content = original_content
-        estimated_tokens = file_tokens(path, content)
-        if skeleton_tokens + estimated_tokens > effective_limit:
-            content = summarizer(content)
-            estimated_tokens = file_tokens(path, content)
-            while skeleton_tokens + estimated_tokens > effective_limit and len(content) > 1:
-                content = content[: max(1, len(content) // 2)]
-                estimated_tokens = file_tokens(path, content)
-            if skeleton_tokens + estimated_tokens > effective_limit:
-                raise ValueError(f"File {path} cannot fit the input budget for {model_name}")
-
+    for path, (content, estimated_tokens) in sized_files.items():
         if running_tokens + estimated_tokens > effective_limit:
-            batches.append(PackedBatch(assigned_files=current_files, file_contents=current_contents))
+            batches.append(PackedBatch(current_files, current_contents, tree_text, effective_limit - running_tokens))
             current_files = []
             current_contents = {}
             running_tokens = skeleton_tokens
@@ -193,7 +187,7 @@ def pack_files_for_phase3(
         running_tokens += estimated_tokens
 
     if current_files:
-        batches.append(PackedBatch(assigned_files=current_files, file_contents=current_contents))
+        batches.append(PackedBatch(current_files, current_contents, tree_text, effective_limit - running_tokens))
 
     return batches
 

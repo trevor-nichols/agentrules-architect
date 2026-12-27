@@ -1,7 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from agentrules.core.execplan.registry import RegistryBuildResult, collect_execplan_registry
 from agentrules.core.utils.file_creation.agent_scaffold import create_agent_scaffold, sync_agent_scaffold
 
 
@@ -23,6 +25,7 @@ class AgentScaffoldTests(unittest.TestCase):
 
             self.assertTrue(plans_path.is_file())
             self.assertTrue(milestone_path.is_file())
+            self.assertFalse((project_root / ".agent/exec_plans").exists())
             self.assertIn("# Execution Plans (ExecPlans)", plans_path.read_text(encoding="utf-8"))
             self.assertIn("# Milestone Template", milestone_path.read_text(encoding="utf-8"))
 
@@ -40,6 +43,31 @@ class AgentScaffoldTests(unittest.TestCase):
             self.assertTrue(second_success)
             self.assertEqual("custom-plans-content", plans_path.read_text(encoding="utf-8"))
             self.assertTrue(any(msg.startswith("Skipped .exec_plans/PLANS.md") for msg in second_messages))
+
+    def test_init_keeps_files_created_while_collecting_plans(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project_root = Path(tmpdir)
+            plans = project_root / ".exec_plans/PLANS.md"
+            registry = project_root / ".exec_plans/registry.json"
+
+            def collect_during_edit(*, root: Path, execplans_dir: Path) -> RegistryBuildResult:
+                result = collect_execplan_registry(root=root, execplans_dir=execplans_dir)
+                plans.write_bytes(b"New guidance")
+                registry.write_bytes(b'{"custom": true}')
+                return result
+
+            with patch(
+                "agentrules.core.utils.file_creation.agent_scaffold.collect_execplan_registry",
+                side_effect=collect_during_edit,
+            ):
+                success, messages = create_agent_scaffold(project_root, include_registry=True)
+
+            self.assertTrue(success, msg=messages)
+            self.assertIn("Skipped .exec_plans/PLANS.md (already exists)", messages)
+            self.assertIn("Skipped .exec_plans/registry.json (already exists)", messages)
+            self.assertEqual(plans.read_bytes(), b"New guidance")
+            self.assertEqual(registry.read_bytes(), b'{"custom": true}')
+            self.assertEqual(len([p for p in project_root.rglob("*") if p.is_file()]), 3)
 
     def test_sync_agent_scaffold_check_reports_missing_without_writes(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

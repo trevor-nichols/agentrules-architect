@@ -35,7 +35,7 @@ To get started with development, you'll need to set up your local environment.
 
 ### Prerequisites
 
-- Python 3.8 or higher
+- Python 3.11.9 or higher
 - API keys for at least one of the following providers:
   - OpenAI API key with access to `o3`, `o4-mini`, or `gpt-4.1`
   - Anthropic API key with access to at least one Claude 4 model (e.g., `claude-sonnet-4-5`, `claude-haiku-4-5`, `claude-opus-4-5-20251101`; `claude-opus-4-1` still works for legacy configs)
@@ -47,8 +47,8 @@ To get started with development, you'll need to set up your local environment.
 Clone the repository:
 
 ```bash
-git clone https://github.com/trevor-nichols/cursorrules-architect.git
-cd cursorrules-architect
+git clone https://github.com/trevor-nichols/agentrules-architect.git
+cd agentrules-architect
 ```
 
 Create a virtual environment and activate it:
@@ -58,10 +58,10 @@ python -m venv venv
 source venv/bin/activate  # On Windows use `venv\Scripts\activate`
 ```
 
-Install the required packages:
+Install the package in editable mode with its development dependencies.
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -e ".[dev]"
 ```
 
 ### Setting Up API Keys

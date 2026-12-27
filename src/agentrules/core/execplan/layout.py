@@ -46,7 +46,8 @@ class ExecPlanLayout:
         return (self.execplans_dir, self.plans_guide_path, self.milestone_guide_path)
 
     def is_present(self, root: Path) -> bool:
-        return any((root / marker).exists() for marker in self.markers)
+        # A dangling guide link still claims its layout. Let the writer report it.
+        return any(path.exists() or path.is_symlink() for path in (root / marker for marker in self.markers))
 
 
 CURRENT_LAYOUT = ExecPlanLayout(
@@ -62,6 +63,21 @@ LEGACY_LAYOUT = ExecPlanLayout(
 
 DEFAULT_EXECPLANS_DIR = CURRENT_LAYOUT.execplans_dir
 DEFAULT_REGISTRY_PATH = CURRENT_LAYOUT.registry_path
+LEGACY_WORKSPACE_HINT = (
+    f"Using legacy {LEGACY_LAYOUT.execplans_dir.as_posix()} layout. "
+    f"Run `{MIGRATE_COMMAND}` to move it to {CURRENT_LAYOUT.workspace_dir.as_posix()}/."
+)
+
+
+def rewrite_guide_paths(text: str, *, source: ExecPlanLayout, target: ExecPlanLayout) -> str:
+    """Translate guide references before translating the shared current plans directory."""
+    for old, new in (
+        (source.plans_guide_path, target.plans_guide_path),
+        (source.milestone_guide_path.parent, target.milestone_guide_path.parent),
+        (source.execplans_dir, target.execplans_dir),
+    ):
+        text = text.replace(old.as_posix(), new.as_posix())
+    return text
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +100,7 @@ def detect_execplan_layout(root: Path) -> ExecPlanLayout:
         raise AmbiguousExecPlanLayoutError(
             f"Found both {CURRENT_LAYOUT.workspace_dir.as_posix()}/ and a legacy "
             f"{LEGACY_LAYOUT.workspace_dir.as_posix()}/ ExecPlan workspace under {root.as_posix()}. "
-            f"Run `{MIGRATE_COMMAND}` to move the legacy workspace, or pass --execplans-dir explicitly."
+            f"Run `{MIGRATE_COMMAND}` to move the legacy workspace."
         )
     return LEGACY_LAYOUT if legacy_present else CURRENT_LAYOUT
 

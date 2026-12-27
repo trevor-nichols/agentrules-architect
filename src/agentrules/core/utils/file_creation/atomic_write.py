@@ -7,11 +7,11 @@ import tempfile
 from pathlib import Path
 
 
-def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> None:
+def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8", overwrite: bool = True) -> None:
     """Write ``content`` to ``path`` atomically.
 
-    The target file is replaced in a single ``os.replace`` operation so readers
-    either see the previous content or the new full content.
+    With ``overwrite=False``, raise FileExistsError if the destination already
+    exists, even if it appeared while the temporary file was being written.
     """
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -22,7 +22,11 @@ def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> N
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_file, path)
+        if overwrite:
+            os.replace(temp_file, path)
+        else:
+            # Publish the complete file in one step without replacing another writer's file.
+            os.link(temp_file, path)
     finally:
         if temp_file.exists():
             try:

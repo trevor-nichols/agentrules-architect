@@ -16,6 +16,186 @@ class ExecPlanCLITests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def test_init_creates_only_the_guides_and_empty_registry_in_cwd(self) -> None:
+        from agentrules import cli
+
+        with self.runner.isolated_filesystem(temp_dir=self.root):
+            result = self.runner.invoke(cli.app, ["execplan", "init"])
+            self.assertEqual(result.exit_code, 0, msg=result.output)
+            expected = {
+                ".exec_plans/PLANS.md",
+                ".exec_plans/templates/MILESTONE_TEMPLATE.md",
+                ".exec_plans/registry.json",
+            }
+            self.assertEqual({p.as_posix() for p in Path(".").rglob("*") if p.is_file()}, expected)
+            for path in expected:
+                self.assertIn(f"Created {path}", result.output)
+            self.assertIn("# Execution Plans (ExecPlans)", Path(".exec_plans/PLANS.md").read_text(encoding="utf-8"))
+            guide = Path(".exec_plans/templates/MILESTONE_TEMPLATE.md")
+            self.assertIn("# Milestone Template", guide.read_text(encoding="utf-8"))
+            self.assertIn(".exec_plans/active/", guide.read_text(encoding="utf-8"))
+            self.assertFalse(Path(".agent").exists())
+            registry = Path(".exec_plans/registry.json")
+            self.assertEqual(json.loads(registry.read_text(encoding="utf-8")), {"schema_version": 1, "plans": []})
+
+    def test_init_ignores_unrelated_agent_directory_and_preserves_current_files(self) -> None:
+        from agentrules import cli
+
+        note = self.root / ".agent/notes.md"
+        note.parent.mkdir()
+        note.write_bytes(b"Unrelated")
+        args = ["execplan", "init", "--root", str(self.root)]
+        first = self.runner.invoke(cli.app, args)
+        self.assertEqual(first.exit_code, 0, msg=first.output)
+        self.assertEqual(list(note.parent.iterdir()), [note])
+        self.assertEqual(note.read_bytes(), b"Unrelated")
+        workspace = self.root / ".exec_plans"
+        guides = [workspace / "PLANS.md", workspace / "templates/MILESTONE_TEMPLATE.md"]
+        registry = workspace / "registry.json"
+        for file in [*guides, registry]:
+            file.write_bytes(b"Custom file")
+        again = self.runner.invoke(cli.app, args)
+        self.assertEqual(again.exit_code, 0, msg=again.output)
+        self.assertEqual(again.output.count("already exists"), 3)
+        for file in [*guides, registry]:
+            self.assertEqual(file.read_bytes(), b"Custom file")
+
+    def test_init_preserves_legacy_files_and_reports_skips_on_rerun(self) -> None:
+        from agentrules import cli
+
+        args = ["execplan", "init", "--root", str(self.root)]
+        registry = self.root / ".agent/exec_plans/registry.json"
+        registry.parent.mkdir(parents=True)
+        registry.write_bytes(b'{"custom": true}')
+        plans = self.root / ".agent/PLANS.md"
+        plans.write_bytes(b"Custom guidance")
+        result = self.runner.invoke(cli.app, args)
+        self.assertEqual(result.exit_code, 0, msg=result.output)
+        self.assertIn("Skipped .agent/PLANS.md (already exists)", result.output)
+        self.assertIn("Skipped .agent/exec_plans/registry.json (already exists)", result.output)
+        self.assertIn("Created .agent/templates/MILESTONE_TEMPLATE.md", result.output)
+        self.assertIn("agentrules execplan migrate", result.output)
+
+        milestone = self.root / ".agent/templates/MILESTONE_TEMPLATE.md"
+        self.assertIn(".agent/exec_plans/active/", milestone.read_text(encoding="utf-8"))
+        milestone.write_bytes(b"Custom milestone")
+        rerun = self.runner.invoke(cli.app, args)
+        self.assertEqual(rerun.exit_code, 0, msg=rerun.output)
+        self.assertEqual(rerun.output.count("already exists"), 3)
+        self.assertEqual(registry.read_bytes(), b'{"custom": true}')
+        self.assertEqual(plans.read_bytes(), b"Custom guidance")
+        self.assertEqual(milestone.read_bytes(), b"Custom milestone")
+        self.assertFalse((self.root / ".exec_plans").exists())
+
+    def test_init_completes_legacy_workspace_then_follows_explicit_migration(self) -> None:
+        from agentrules import cli
+
+        root = ["--root", str(self.root)]
+        legacy = self.root / ".agent"
+        plans_dir = legacy / "exec_plans"
+        plans_dir.mkdir(parents=True)
+        created = self.runner.invoke(cli.app, ["execplan", "new", "Legacy Work", "--no-update-registry", *root])
+        self.assertEqual(created.exit_code, 0, msg=created.output)
+        result = self.runner.invoke(cli.app, ["execplan", "init", *root])
+        self.assertEqual(result.exit_code, 0, msg=result.output)
+        self.assertIn("agentrules execplan migrate", result.output)
+        self.assertFalse((self.root / ".exec_plans").exists())
+        guide = (legacy / "PLANS.md").read_text(encoding="utf-8")
+        self.assertIn(".agent/templates/MILESTONE_TEMPLATE.md", guide)
+        self.assertIn(".agent/exec_plans/registry.json", guide)
+        self.assertNotIn(".exec_plans/", guide)
+        registry = json.loads((plans_dir / "registry.json").read_bytes())
+        self.assertTrue(registry["plans"][0]["path"].startswith(".agent/exec_plans/active/"))
+
+        migrated = self.runner.invoke(cli.app, ["execplan", "migrate", *root])
+        self.assertEqual(migrated.exit_code, 0, msg=migrated.output)
+        rerun = self.runner.invoke(cli.app, ["execplan", "init", *root])
+        self.assertEqual(rerun.exit_code, 0, msg=rerun.output)
+        self.assertEqual(rerun.output.count("Skipped .exec_plans/"), 3)
+        self.assertFalse(legacy.exists())
+        check = self.runner.invoke(cli.app, ["scaffold", "sync", "--check", *root])
+        self.assertEqual(check.exit_code, 0, msg=check.output)
+
+    def test_init_rejects_both_layouts_before_writing(self) -> None:
+        from agentrules import cli
+
+        legacy = self.root / ".agent/PLANS.md"
+        legacy.parent.mkdir()
+        legacy.write_bytes(b"Keep me")
+        current = self.root / ".exec_plans"
+        current.mkdir()
+        result = self.runner.invoke(cli.app, ["execplan", "init", "--root", str(self.root)])
+        self.assertEqual(result.exit_code, 2, msg=result.output)
+        self.assertIn("agentrules execplan migrate", result.output)
+        self.assertNotIn("--execplans-dir", result.output)
+        self.assertEqual(set(self.root.rglob("*")), {legacy.parent, legacy, current})
+        self.assertEqual(legacy.read_bytes(), b"Keep me")
+
+    def test_init_indexes_existing_plans_when_registry_is_missing(self) -> None:
+        from agentrules import cli
+
+        root = ["--root", str(self.root)]
+        created = self.runner.invoke(cli.app, ["execplan", "new", "Offline Plan", "--no-update-registry", *root])
+        self.assertEqual(created.exit_code, 0, msg=created.output)
+        result = self.runner.invoke(cli.app, ["execplan", "init", *root])
+        self.assertEqual(result.exit_code, 0, msg=result.output)
+        registry = self.root / ".exec_plans/registry.json"
+        payload = json.loads(registry.read_text(encoding="utf-8"))
+        self.assertEqual([plan["title"] for plan in payload["plans"]], ["Offline Plan"])
+
+    def test_init_reports_invalid_plans_before_writing_files(self) -> None:
+        from agentrules import cli
+
+        plan = self.root / ".exec_plans/active/bad/EP-20260207-001_bad.md"
+        plan.parent.mkdir(parents=True)
+        plan.write_text("---\nid: EP-20260207-001\n---\n", encoding="utf-8")
+        result = self.runner.invoke(cli.app, ["execplan", "init", "--root", str(self.root)])
+        self.assertEqual(result.exit_code, 2, msg=result.output)
+        self.assertIn(plan.name, result.output)
+        self.assertIn("Missing required", result.output)
+        self.assertEqual([p for p in self.root.rglob("*") if p.is_file()], [plan])
+
+    def test_init_rejects_missing_root_and_conflicting_paths(self) -> None:
+        from agentrules import cli
+
+        missing = self.root / "missing"
+        result = self.runner.invoke(cli.app, ["execplan", "init", "--root", str(missing)])
+        self.assertEqual(result.exit_code, 2, msg=result.output)
+        self.assertFalse(missing.exists())
+
+        registry = self.root / ".exec_plans/registry.json"
+        registry.mkdir(parents=True)
+        result = self.runner.invoke(cli.app, ["execplan", "init", "--root", str(self.root)])
+        self.assertEqual(result.exit_code, 2, msg=result.output)
+        self.assertIn("registry.json", result.output)
+        self.assertFalse((self.root / ".exec_plans/PLANS.md").exists())
+
+    def test_init_rejects_symlinked_paths_including_dangling_links(self) -> None:
+        from agentrules import cli
+
+        for relative in (
+            ".exec_plans",
+            ".exec_plans/registry.json",
+            ".exec_plans/PLANS.md",
+            ".agent/exec_plans",
+            ".agent/exec_plans/registry.json",
+            ".agent/PLANS.md",
+        ):
+            with self.subTest(relative=relative), tempfile.TemporaryDirectory(dir=self.root) as directory:
+                link = Path(directory) / relative
+                link.parent.mkdir(parents=True, exist_ok=True)
+                is_directory = link.name in {"exec_plans", ".exec_plans"}
+                target = self.root if is_directory else self.root / "missing"
+                try:
+                    link.symlink_to(target, target_is_directory=is_directory)
+                except OSError as error:
+                    self.skipTest(f"Symlinks unavailable on this platform: {error}")
+                result = self.runner.invoke(cli.app, ["execplan", "init", "--root", directory])
+                self.assertEqual(result.exit_code, 2, msg=result.output)
+                self.assertIn("Symlink", result.output)
+                self.assertTrue(link.is_symlink())
+                self.assertFalse((self.root / "registry.json").exists())
+
     def test_new_creates_execplan_and_registry_by_default(self) -> None:
         from agentrules import cli
 

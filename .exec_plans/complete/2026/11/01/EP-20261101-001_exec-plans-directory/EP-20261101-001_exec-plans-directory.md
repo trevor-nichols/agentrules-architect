@@ -6,7 +6,7 @@ kind: migration
 domain: cross-cutting
 owner: '@claude'
 created: 2026-11-01
-updated: '2026-11-01'
+updated: '2026-12-27'
 tags:
 - execplan
 - layout
@@ -54,7 +54,13 @@ Out of scope: rewriting the text of existing ExecPlans and milestones (they are 
 - [x] (2026-11-01 17:05Z) Milestone 3: added `core/execplan/migration.py` and `agentrules execplan migrate [--root] [--dry-run]`. Full suite 1,176 passed (9 new), plus the 2 pre-existing failures. Disabling the registry staleness check, conflict check, empty-directory cleanup, or guide rewrite at runtime each fails at least one migration test. The end-to-end transcript in Concrete Steps matches.
 - [x] (2026-11-01 17:40Z) Milestone 4: ran `agentrules execplan migrate` on this repository (65 renames, 16 plans, registry check passes, `.agent/` removed, rerun reports nothing to migrate). Fixed the blank line lost by rules-block replacement, removed the stale `.gitignore` entry, fixed two stale `links.docs` front-matter pointers in EP-20260715-001, and updated `README.md` (paths, `migrate` command, "Migrating from `.agent/`"), `AGENTS.md` (paths plus an "ExecPlan Workspace Layout" section), and `SNAPSHOT.md`. Full suite 1,176 passed with the 2 pre-existing failures; ruff, pyright, import smoke, diff check clean.
 
+- [x] (2026-12-27 23:29Z) Reconciled the migration with the November and December plan history added to main.
+- [ ] Integrate the 4.4.2 init command and verify both layouts with an installed wheel.
+
 ## Surprises & Discoveries
+
+The 4.4.2 release added `execplan init` after this branch split. Its default registry path and guide destinations have to change together or a single initialization can create both workspaces.
+
 
 - Observation: Plan discovery is glob-based (`EP-*.md`), so guide files, `registry.json`, and scaffold `.bak.*` backups can share the plans directory without being misread as plans.
   Evidence: copying `.agent/exec_plans/*`, `.agent/PLANS.md`, `.agent/templates/`, and a `PLANS.md.bak.*` file into one `.exec_plans/` directory and calling `collect_execplan_registry` printed `plans: 15 errors: 0 warnings: 0`, identical to the original tree.
@@ -73,6 +79,8 @@ Out of scope: rewriting the text of existing ExecPlans and milestones (they are 
   Evidence: `git show 7133408:src/agentrules/core/utils/file_creation/templates/PLANS.md | diff - .agent/PLANS.md` before migration showed only wording differences.
 
 ## Decision Log
+
+On 2026-12-27 @codex retained the 4.4.2 guarantee that initialization creates missing files in place. For this explicit command, the earlier restriction on generating legacy guides would block existing projects. Detect the layout once, render missing guides for that layout and keep migration opt-in. Preserve the original guards for analysis and scaffold sync.
 
 - Decision: Flatten the workspace so `.exec_plans/` holds `PLANS.md`, `templates/`, `registry.json`, `active/`, and `complete/` directly.
   Rationale: Matches the user's request ("make .exec_plans the top level directory") and avoids a redundant `.exec_plans/exec_plans/`. Verified safe because discovery only matches `EP-*.md`.
@@ -156,6 +164,8 @@ The CLI lives in `src/agentrules/cli/`. `cli/app.py` registers command groups. `
 The scaffold generator is `src/agentrules/core/utils/file_creation/agent_scaffold.py` (`create_agent_scaffold`, `sync_agent_scaffold`, constant `AGENT_DIRNAME = ".agent"`). Its packaged sources are `src/agentrules/core/utils/file_creation/templates/PLANS.md` and `MILESTONE_TEMPLATE.md`, whose text contains `.agent/...` paths. `src/agentrules/core/pipeline/output.py` calls `create_agent_scaffold` and `ensure_execplans_guidance` after each analysis. `ensure_execplans_guidance` in `src/agentrules/core/utils/formatters/clean_agentrules.py` injects a fixed "## ExecPlans" block under "Development Principles" in the rules file; the block's lines are module constants that reference `.agent/PLANS.md` and `.agent/templates/MILESTONE_TEMPLATE.md`. When existing lines do not match exactly, it replaces the whole block, so changing the lines automatically upgrades rules files on the next run. `src/agentrules/config/exclusions.py` excludes `.agent` from analysis and snapshots. UI labels mention `.agent` in `src/agentrules/cli/ui/settings/outputs.py`. The configured rules filename comes from `get_config_manager().resolve_rules_filename()` (see `src/agentrules/cli/commands/snapshot.py`). The shared atomic writer is `atomic_write_text` in `src/agentrules/core/utils/file_creation/atomic_write.py`.
 
 ## Plan of Work
+
+For the 4.4.3 integration, use the resolver in `src/agentrules/core/execplan/layout.py` for guide and registry paths in `src/agentrules/core/utils/file_creation/agent_scaffold.py`. Update the help in `src/agentrules/cli/commands/execplan.py`. From the repository root run `.venv/bin/pytest -q tests/unit/test_execplan_cli.py tests/unit/test_agent_scaffold.py tests/unit/test_execplan_migration.py`. Check the installed wheel in temporary directories. An empty project gets exactly three files in `.exec_plans/`. A legacy project stays in `.agent/` until explicit migration, and a mixed project exits with code 2 without changes.
 
 Milestone 1 adds `src/agentrules/core/execplan/layout.py`. It defines the frozen dataclass `ExecPlanLayout` with `workspace_dir`, `execplans_dir`, and `is_legacy`, plus derived `registry_path`, `plans_guide_path`, `milestone_guide_path`, and `legacy_markers`. Two constants describe the layouts: `CURRENT_LAYOUT` (`.exec_plans`, `.exec_plans`) and `LEGACY_LAYOUT` (`.agent`, `.agent/exec_plans`). `detect_execplan_layout(root)` returns the current layout when `.exec_plans/` exists or nothing exists, the legacy layout when only legacy markers exist, and raises `AmbiguousExecPlanLayoutError` (a `ValueError`) when both exist. `resolve_execplan_paths(root, *, execplans_dir=None, registry_path=None)` returns a frozen `ResolvedExecPlanPaths(layout, execplans_dir, registry_path)` with absolute paths. With `execplans_dir=None` it uses detection; with an explicit directory it uses it as given and reports the legacy layout only when that directory equals `<root>/.agent/exec_plans`. The registry defaults to `<execplans_dir>/registry.json`. `DEFAULT_EXECPLANS_DIR` and `DEFAULT_REGISTRY_PATH` move to `layout.py` with the new values and stay exported from `agentrules.core.execplan`. Core functions in `creator.py`, `milestones.py`, and `registry.py` change `execplans_dir` and `registry_path` defaults to `None` and resolve through `resolve_execplan_paths`; their private `_resolve_path` helpers go away. The two CLI modules change option defaults to `None` and share one helper, `resolve_cli_execplan_paths` in the new `src/agentrules/cli/services/execplan_paths.py`. It turns the ambiguity error into a red message and exit code 2, and prints `Using legacy .agent/exec_plans layout. Run \`agentrules execplan migrate\` to move it to .exec_plans/.` when the resolved layout is legacy.
 
@@ -300,3 +310,5 @@ Revision note (2026-11-01): Milestone 3 complete. Added symlink refusal and path
 Revision note (2026-11-01): Milestone 2 complete. Dropped the planned `layout` keyword on `ensure_execplans_guidance`: after migrate moves the files, detection already yields the current layout, so the override had no caller.
 
 Revision note (2026-11-01): Milestone 1 complete. `ExecPlanLayout` uses one `markers` tuple plus `is_present` for both layouts, so detection is symmetric. The CLI helper takes `CliContext`, matching `cli/services/pipeline_runner.py`.
+
+Revision on 2026-12-27 covers integration of the 4.4.2 initialization command for the proposed 4.4.3 release.

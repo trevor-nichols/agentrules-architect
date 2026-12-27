@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from agentrules.core.execplan.layout import CURRENT_LAYOUT, LEGACY_LAYOUT, MIGRATE_COMMAND
+from agentrules.core.execplan.layout import CURRENT_LAYOUT, LEGACY_LAYOUT, MIGRATE_COMMAND, rewrite_guide_paths
 from agentrules.core.execplan.registry import (
     RegistryBuildResult,
     build_execplan_registry,
@@ -29,11 +29,6 @@ from agentrules.core.utils.formatters.clean_agentrules import ensure_execplans_g
 _GUIDE_MOVES: tuple[tuple[Path, Path], ...] = (
     (LEGACY_LAYOUT.plans_guide_path, CURRENT_LAYOUT.plans_guide_path),
     (LEGACY_LAYOUT.milestone_guide_path, CURRENT_LAYOUT.milestone_guide_path),
-)
-_LEGACY_PATH_REWRITES: tuple[tuple[str, str], ...] = (
-    (LEGACY_LAYOUT.execplans_dir.as_posix(), CURRENT_LAYOUT.execplans_dir.as_posix()),
-    (LEGACY_LAYOUT.milestone_guide_path.parent.as_posix(), CURRENT_LAYOUT.milestone_guide_path.parent.as_posix()),
-    (LEGACY_LAYOUT.plans_guide_path.as_posix(), CURRENT_LAYOUT.plans_guide_path.as_posix()),
 )
 _LEGACY_DIRECTORIES_DEEPEST_FIRST: tuple[Path, ...] = (
     LEGACY_LAYOUT.milestone_guide_path.parent,
@@ -109,12 +104,6 @@ def _find_migration_conflicts(root: Path, moves: tuple[WorkspaceMove, ...]) -> l
     return conflicts
 
 
-def _rewrite_legacy_paths(text: str) -> str:
-    for legacy_path, current_path in _LEGACY_PATH_REWRITES:
-        text = text.replace(legacy_path, current_path)
-    return text
-
-
 def _rewrite_guides(root: Path) -> tuple[Path, ...]:
     rewritten: list[Path] = []
     for _, current_guide in _GUIDE_MOVES:
@@ -122,7 +111,7 @@ def _rewrite_guides(root: Path) -> tuple[Path, ...]:
         if not guide_path.is_file():
             continue
         original = guide_path.read_text(encoding="utf-8")
-        updated = _rewrite_legacy_paths(original)
+        updated = rewrite_guide_paths(original, source=LEGACY_LAYOUT, target=CURRENT_LAYOUT)
         if updated != original:
             atomic_write_text(guide_path, updated)
             rewritten.append(guide_path)

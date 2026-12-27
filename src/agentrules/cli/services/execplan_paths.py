@@ -7,9 +7,7 @@ from pathlib import Path
 import typer
 
 from agentrules.core.execplan.layout import (
-    CURRENT_LAYOUT,
-    LEGACY_LAYOUT,
-    MIGRATE_COMMAND,
+    LEGACY_WORKSPACE_HINT,
     AmbiguousExecPlanLayoutError,
     ResolvedExecPlanPaths,
     resolve_execplan_paths,
@@ -30,12 +28,9 @@ def resolve_cli_execplan_paths(
     try:
         paths = resolve_execplan_paths(root, execplans_dir=execplans_dir, registry_path=registry_path)
     except AmbiguousExecPlanLayoutError as error:
-        context.console.print(f"[red]{error}[/]")
+        context.console.print(f"[red]{error} Or pass --execplans-dir explicitly.[/]")
         raise typer.Exit(2) from error
 
     if paths.layout.is_legacy:
-        context.console.print(
-            f"[yellow]Using legacy {LEGACY_LAYOUT.execplans_dir.as_posix()} layout. "
-            f"Run `{MIGRATE_COMMAND}` to move it to {CURRENT_LAYOUT.workspace_dir.as_posix()}/.[/]"
-        )
+        context.console.print(f"[yellow]{LEGACY_WORKSPACE_HINT}[/]")
     return paths

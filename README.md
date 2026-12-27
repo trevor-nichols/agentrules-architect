@@ -173,6 +173,7 @@ See [docs/codex-runtime.md](docs/codex-runtime.md) and [docs/claude-code-runtime
 - `agentrules analyze /path/to/project --rules-filename CLAUDE.md` – one-run override for output rules filename.
 - `agentrules snapshot generate [path]` – create (or refresh) `SNAPSHOT.md` in the current directory by default.
 - `agentrules snapshot sync [path]` – sync an existing snapshot as project files evolve (also creates if missing).
+- `agentrules execplan init [--root PATH]` – create missing planning guides and the ExecPlan registry without overwriting existing files.
 - `agentrules execplan new "Title"` – create a new ExecPlan markdown file under `.exec_plans/active/<slug>/`.
 - `agentrules execplan complete EP-YYYYMMDD-NNN [--date YYYYMMDD]` – move a full ExecPlan directory under `.exec_plans/complete/YYYY/MM/DD/EP-YYYYMMDD-NNN_<slug>/`.
 - `agentrules execplan list [--path]` – list active ExecPlans with compact milestone progress (`completed/total`).
@@ -207,6 +208,24 @@ Why this exists:
 - Make progress and remaining scope visible at a glance.
 - Reduce regressions by forcing explicit sequencing, verification, and rollback thinking.
 - Preserve design decisions and rationale in one canonical place.
+
+### Initialize a repository
+
+Run `agentrules execplan init` from the repository root, or pass `--root /path/to/project`. This sets up three files without running analysis or creating a plan.
+
+```text
+.exec_plans/
+├── PLANS.md
+├── registry.json
+└── templates/
+    └── MILESTONE_TEMPLATE.md
+```
+
+New projects use `.exec_plans/`. An existing `.agent/PLANS.md`, `.agent/templates/MILESTONE_TEMPLATE.md`, or `.agent/exec_plans/` selects the legacy layout. In that case, `init` fills missing files in place and suggests `agentrules execplan migrate`. Unrelated files in `.agent/` do not affect this choice. If both layouts are present, `init` exits with code 2 without writing files.
+
+Each file is reported as `Created` or `Skipped`. Rerunning the command succeeds even when all three files exist. A missing registry starts empty in a new project and includes any existing ExecPlans in an established project. To refresh an existing registry, run `agentrules execplan-registry update`.
+
+### Create and manage plans
 
 ExecPlans and milestones use canonical IDs and deterministic file locations:
 
@@ -257,14 +276,16 @@ agentrules execplan list
 
 ### Migrating from `.agent/`
 
-Earlier releases kept the guides in `.agent/` (`.agent/PLANS.md`, `.agent/templates/`) and plans in `.agent/exec_plans/`. Those repositories keep working: every ExecPlan command uses the legacy workspace and prints a hint. To move to `.exec_plans/`:
+Repositories created with 4.4.2 or earlier keep their existing layout until you explicitly migrate. Run these commands from the project root to preview and then apply the move.
 
 ```bash
 agentrules execplan migrate --dry-run   # show the planned moves
 agentrules execplan migrate             # move plans, guides, and registry
 ```
 
-Migration moves everything under `.agent/exec_plans/` plus both guides into `.exec_plans/`, updates guide paths, refreshes the ExecPlans block in your rules file, and rebuilds `registry.json`. It refuses to start, changing nothing, if a destination already exists. Other files in `.agent/` stay where they are. Rerunning is safe: an interrupted run finishes, and a completed one reports nothing to migrate. Plan and milestone bodies are not edited, so update any `.agent/...` references in active plans by hand if you want them current. If both `.exec_plans/` and a legacy workspace exist, ExecPlan commands exit with code 2 until you migrate or pass `--execplans-dir`.
+Migration moves the contents of `.agent/exec_plans/` and the two guides into `.exec_plans/`. It updates guide paths, refreshes the ExecPlans block in your rules file, and rebuilds a stale registry. It preserves unrelated files in `.agent/` and leaves plan and milestone text intact. Rerun `agentrules execplan init` after migration to add any missing guides or registry.
+
+Migration stops before moving files if a destination exists. Resolve any collisions before retrying. Commands that accept `--execplans-dir` can target one directory explicitly. Run the migration before using `agentrules scaffold sync` or generating guides during analysis in a legacy repository.
 
 ## ⚙️ Configuration & Preferences
 
@@ -318,13 +339,13 @@ Choose any available preset per phase through the CLI (`agentrules configure --m
 
 | Provider | Current or recommended selection | Compatibility and fallback |
 | --- | --- | --- |
-| OpenAI | GPT-5.6 Sol remains the phase default; direct GPT-6 Astra, 6.1 Sol, Sol, and Luna choices are available | GPT-5.6 tiers and GPT-5.5 remain selectable rollback choices. GPT-6 options use Responses with validated effort and 922K input ceilings before packing margin. |
+| OpenAI | Choose GPT-6.3 Astra in `agentrules configure --models` or use `gpt63-astra-default` for medium reasoning. GPT-5.6 Sol remains the phase default. | GPT-6.2 Astra and Sol remain available. Saved GPT-5 and o3 presets use GPT-6.1 Sol, GPT-5 Mini uses GPT-6.1 Terra, and o4-mini uses GPT-5.6 Terra. |
 | DeepSeek | V4.1 Flash (`deepseek-flash`) or V4 Pro | Saved V4 Flash, `deepseek-chat`, and `deepseek-reasoner` keys resolve directly to matching V4.1 Flash modes. |
-| Anthropic | Claude Opus/Sonnet/Haiku 5.5 or Fable 5.1; existing phase defaults stay unchanged | Fable 5.1 requires 30-day retention unless Anthropic authorizes ZDR. Saved Sonnet 4.5 keys stay on 4.5 until its November 30, 2026 retirement, then route to Sonnet 5.5. |
-| xAI | Grok 4.7 is recommended; Grok 4.6 and 4.5 remain fallbacks, and pinned Grok 4.20 reasoning and non-reasoning variants are available | Direct `XaiArchitect` construction still defaults to 4.6 pending evaluation. Grok 4.3 remains selectable. The 4.20 Multi-Agent model is excluded because this adapter uses Chat Completions. |
-| Google | Gemini 3.8 Flash or 4 Argon, with low/medium/high thinking | Gemini 3.7 Flash API ID serves 3.8; 3.5 Flash API ID serves 3.6. Gemini 2.5 Flash/Pro remain available to prior users; retired preview keys redirect to active 3.1 endpoints. |
-| Codex | Runtime default or a model/effort discovered from app-server | Availability follows the installed runtime and account. AgentRules does not maintain a static Codex GPT-5.6 list. |
-| Claude Code | Runtime default/moving aliases or pinned Fable 5.1, Opus/Sonnet/Haiku 5.5 | Moving choices follow runtime/account policy; pinned choices require the exact resolved Claude Code version. The lockfile bundles CLI 2.1.309 through Claude Agent SDK 0.2.173. |
+| Anthropic | Claude Opus/Sonnet/Haiku 5.5 or Fable 5.2 | Fable 5.2 defaults to high effort and carries a 30-day retention requirement. Saved Sonnet 4.5 presets route to Sonnet 5.5 on November 30, 2026. Saved Opus 4.5 presets route to Opus 5.5 with adaptive thinking on January 22, 2027. |
+| xAI | Grok 4.7 is recommended. Grok 4.6, 4.5, 4.3, and pinned Grok 4.20 reasoning and non-reasoning variants remain selectable. | Saved Grok Build 0.1 and Grok Code Fast presets route to Grok 4.7 at high effort. Direct `XaiArchitect` construction still defaults to 4.6 pending evaluation. |
+| Google | Gemini 4 Carbon, Neon, and Hydrogen. Hydrogen is available on the free Gemini API tier. | From December 15, 2026, saved Argon presets use Carbon at Carbon rates with the same thinking level. Saved Gemini 2.5 Pro and Flash presets use 3.8 Flash and 3.5 Flash-Lite respectively. |
+| Codex | Runtime default or a model and effort discovered from app-server | With ChatGPT sign-in, use Codex CLI 0.177.1 or later for GPT-6.3 Astra. GPT-6.2 Astra and Sol require 0.166.0 or later. Availability depends on the account catalog. |
+| Claude Code | Runtime default, moving aliases, or pinned Fable 5.2 and Opus/Sonnet/Haiku 5.5 | The Fable 5.2 pin uses medium effort and requires Claude Code 2.1.321 or later. The lockfile bundles CLI 2.1.332 through Claude Agent SDK 0.2.189. |
 
 See [`docs/provider-model-lifecycle.md`](docs/provider-model-lifecycle.md) for reasoning contracts, retirements, data-retention caveats, safe live-smoke commands, and rollback choices.
 

@@ -24,6 +24,7 @@ from agentrules.core.execplan.registry import (
     list_active_execplan_summaries,
     summarize_registry_activity,
 )
+from agentrules.core.utils.file_creation.agent_scaffold import create_agent_scaffold
 
 from ..bootstrap import bootstrap_runtime
 from ..services.execplan_paths import resolve_cli_execplan_paths
@@ -175,6 +176,20 @@ def register(app: typer.Typer) -> None:
     app.add_typer(execplan_app, name="execplan")
     milestone_app = typer.Typer(help="Create and manage milestones for a specific ExecPlan.")
     execplan_app.add_typer(milestone_app, name="milestone")
+
+    @execplan_app.command("init")
+    def init_execplan(root: Path | None = ROOT_OPTION) -> None:
+        """Create missing guides and registry.json in .exec_plans/ or the existing legacy workspace."""
+        console = bootstrap_runtime().console
+        target = (root or Path.cwd()).resolve()
+        if not target.is_dir():
+            raise typer.BadParameter(f"Expected an existing directory at {target}", param_hint="--root")
+
+        success, messages = create_agent_scaffold(target, include_registry=True)
+        for message in messages:
+            console.print(message, markup=False, soft_wrap=True)
+        if not success:
+            raise typer.Exit(2)
 
     @execplan_app.command("new")
     def create_new_execplan(  # type: ignore[func-returns-value]

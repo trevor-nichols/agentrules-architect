@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
+import httpx2
 import pytest
+from openai import OpenAI
 
 from agentrules.core.agents.base import ReasoningMode
 from agentrules.core.agents.xai.architect import XaiArchitect
@@ -261,32 +264,36 @@ def test_grok47_chat_request_preserves_effort_tools_and_structured_output(
 
 @pytest.mark.asyncio
 async def test_grok47_architect_sends_tools_and_phase_structured_output() -> None:
-    class FakeCompletions:
-        def __init__(self) -> None:
-            self.payload: dict[str, object] | None = None
+    requests: list[httpx2.Request] = []
 
-        def create(self, **payload: object) -> SimpleNamespace:
-            self.payload = payload
-            message = SimpleNamespace(content='{"agents":[]}', tool_calls=None)
-            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        message = {"role": "assistant", "content": '{"agents":[]}'}
+        return httpx2.Response(200, json={"choices": [{"index": 0, "message": message, "finish_reason": "stop"}]})
 
-    completions = FakeCompletions()
     architect = XaiArchitect(model_name="grok-4.7")
-    architect.client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
     tools = [{"type": "function", "function": {"name": "inspect", "parameters": {"type": "object"}}}]
 
-    result = await architect.analyze(
-        {"formatted_prompt": "Choose agents", "_structured_output_phase": "phase2"},
-        tools=tools,
-    )
+    with OpenAI(
+        api_key="test-key",
+        base_url="https://example.test/v1",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    ) as client:
+        architect.client = client
+        result = await architect.analyze(
+            {"formatted_prompt": "Choose agents", "_structured_output_phase": "phase2"},
+            tools=tools,
+        )
 
     assert result["findings"] == '{"agents":[]}'
-    assert completions.payload is not None
-    assert completions.payload["model"] == "grok-4.7"
-    assert completions.payload["reasoning_effort"] == "high"
-    assert completions.payload["tools"] == tools
-    assert completions.payload["tool_choice"] == "auto"
-    assert completions.payload["response_format"] == {"type": "json_object"}
+    request, = requests
+    assert request.url.path == "/v1/chat/completions"
+    sent = json.loads(request.content)
+    assert sent["model"] == "grok-4.7"
+    assert sent["reasoning_effort"] == "high"
+    assert sent["tools"] == tools
+    assert sent["tool_choice"] == "auto"
+    assert sent["response_format"] == {"type": "json_object"}
 
 
 @pytest.mark.asyncio
