@@ -1,7 +1,7 @@
-"""Helpers for creating the optional .agent planning scaffold.
+"""Helpers for creating the optional ExecPlan planning scaffold.
 
 This scaffold materializes human-facing planning guides (for example
-``.agent/templates/MILESTONE_TEMPLATE.md``). It is intentionally separate
+``.exec_plans/templates/MILESTONE_TEMPLATE.md``). It is intentionally separate
 from internal runtime templates used by ExecPlan command handlers.
 """
 
@@ -12,13 +12,19 @@ from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 
-from agentrules.core.execplan.registry import DEFAULT_REGISTRY_PATH, collect_execplan_registry, render_registry
+from agentrules.core.execplan.layout import (
+    CURRENT_LAYOUT,
+    LEGACY_LAYOUT,
+    LEGACY_WORKSPACE_HINT,
+    MIGRATE_COMMAND,
+    MILESTONE_GUIDE_FILENAME,
+    PLANS_GUIDE_FILENAME,
+    ExecPlanLayout,
+    detect_execplan_layout,
+    rewrite_guide_paths,
+)
+from agentrules.core.execplan.registry import collect_execplan_registry, render_registry
 from agentrules.core.utils.file_creation.atomic_write import atomic_write_text
-
-AGENT_DIRNAME = ".agent"
-TEMPLATES_DIRNAME = "templates"
-PLANS_FILENAME = "PLANS.md"
-MILESTONE_GUIDE_TEMPLATE_FILENAME = "MILESTONE_TEMPLATE.md"
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,21 +34,33 @@ class AgentScaffoldSyncResult:
     messages: tuple[str, ...]
 
 
-def _iter_scaffold_files(target_directory: Path) -> tuple[tuple[Path, str], ...]:
-    agent_dir = target_directory / AGENT_DIRNAME
-    templates_dir = agent_dir / TEMPLATES_DIRNAME
+def _iter_scaffold_files(target_directory: Path, layout: ExecPlanLayout) -> tuple[tuple[Path, str], ...]:
     return (
-        (agent_dir / PLANS_FILENAME, PLANS_FILENAME),
-        (templates_dir / MILESTONE_GUIDE_TEMPLATE_FILENAME, MILESTONE_GUIDE_TEMPLATE_FILENAME),
+        (target_directory / layout.plans_guide_path, PLANS_GUIDE_FILENAME),
+        (target_directory / layout.milestone_guide_path, MILESTONE_GUIDE_FILENAME),
     )
 
 
-def _load_template_text(template_name: str) -> str:
+def _scaffold_layout(target_directory: Path, *, allow_legacy: bool = False) -> ExecPlanLayout:
+    layout = detect_execplan_layout(target_directory)
+    if layout.is_legacy and not allow_legacy:
+        raise ValueError(
+            f"Legacy {LEGACY_LAYOUT.workspace_dir.as_posix()}/ ExecPlan workspace found. "
+            f"Run `{MIGRATE_COMMAND}` to move it to {CURRENT_LAYOUT.workspace_dir.as_posix()}/ "
+            "before generating the scaffold."
+        )
+    return layout
+
+
+def _load_template_text(template_name: str, layout: ExecPlanLayout) -> str:
     resource_root = resources.files("agentrules.core.utils.file_creation")
     template_path = resource_root.joinpath("templates").joinpath(template_name)
     if not template_path.is_file():
         raise FileNotFoundError(f"Template not found: {template_name}")
-    return template_path.read_text(encoding="utf-8")
+    text = template_path.read_text(encoding="utf-8")
+    if layout.is_legacy:
+        return rewrite_guide_paths(text, source=CURRENT_LAYOUT, target=layout)
+    return text
 
 
 def _assert_scaffold_path_safe(destination: Path, *, target_directory: Path) -> None:
@@ -93,7 +111,7 @@ def sync_agent_scaffold(
     check: bool = False,
     force: bool = False,
 ) -> AgentScaffoldSyncResult:
-    """Sync .agent scaffold templates with optional drift-check and forced updates."""
+    """Sync ExecPlan scaffold templates with optional drift-check and forced updates."""
 
     if check and force:
         raise ValueError("Cannot combine check and force modes.")
@@ -101,8 +119,8 @@ def sync_agent_scaffold(
         raise FileNotFoundError(f"Target directory does not exist: {target_directory}")
     if not target_directory.is_dir():
         raise NotADirectoryError(f"Target path is not a directory: {target_directory}")
-
-    files_to_sync = _iter_scaffold_files(target_directory)
+    layout = _scaffold_layout(target_directory)
+    files_to_sync = _iter_scaffold_files(target_directory, layout)
     for destination, _ in files_to_sync:
         _assert_scaffold_path_safe(destination, target_directory=target_directory)
         if not check:
@@ -114,7 +132,7 @@ def sync_agent_scaffold(
 
     for destination, template_name in files_to_sync:
         _assert_scaffold_path_safe(destination, target_directory=target_directory)
-        expected_content = _load_template_text(template_name)
+        expected_content = _load_template_text(template_name, layout)
         relative_path = destination.relative_to(target_directory).as_posix()
 
         if not destination.exists():
@@ -168,9 +186,13 @@ def create_agent_scaffold(target_directory: Path, *, include_registry: bool = Fa
     """Create missing planning guides and optionally index existing ExecPlans."""
     messages: list[str] = []
     try:
-        templates = _iter_scaffold_files(target_directory)
+        # Only explicit initialization fills gaps in an existing legacy workspace.
+        layout = _scaffold_layout(target_directory, allow_legacy=include_registry)
+        if layout.is_legacy:
+            messages.append(LEGACY_WORKSPACE_HINT)
+        templates = _iter_scaffold_files(target_directory, layout)
         destinations = [path for path, _ in templates]
-        registry_path = target_directory / DEFAULT_REGISTRY_PATH
+        registry_path = target_directory / layout.registry_path
         if include_registry:
             destinations.append(registry_path)
 
@@ -178,10 +200,10 @@ def create_agent_scaffold(target_directory: Path, *, include_registry: bool = Fa
             _assert_scaffold_path_safe(destination, target_directory=target_directory)
 
         # Validate existing plans before publishing any files. Never rebuild an existing registry.
-        pending = {path: _load_template_text(name) for path, name in templates if not path.exists()}
+        pending = {path: _load_template_text(name, layout) for path, name in templates if not path.exists()}
         if include_registry and not registry_path.exists():
             registry_path.parent.mkdir(parents=True, exist_ok=True)
-            result = collect_execplan_registry(root=target_directory)
+            result = collect_execplan_registry(root=target_directory, execplans_dir=layout.execplans_dir)
             for issue in result.issues:
                 location = f"{issue.path}: " if issue.path else ""
                 messages.append(f"{issue.severity.upper()} {location}{issue.message}")
@@ -201,4 +223,4 @@ def create_agent_scaffold(target_directory: Path, *, include_registry: bool = Fa
 
         return True, messages
     except (OSError, ValueError) as error:
-        return False, [*messages, f"Failed to create .agent scaffold: {error}"]
+        return False, [*messages, f"Failed to create ExecPlan scaffold: {error}"]
