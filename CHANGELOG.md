@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.4.2](https://github.com/trevor-nichols/agentrules-architect/compare/v4.4.1...v4.4.2) (2026-12-27)
+
+
+### Features
+
+* **execplan:** initialize planning files without overwriting them ([bd63ec8](https://github.com/trevor-nichols/agentrules-architect/commit/bd63ec8d318b1b6eb07c279f036bf4788e5b41e9))
+* **execplan:** initialize planning files without overwriting them ([18c4879](https://github.com/trevor-nichols/agentrules-architect/commit/18c4879be408f9540b13a5fe92a43dcaf64efa80))
+
 ## [4.4.1](https://github.com/trevor-nichols/agentrules-architect/compare/v4.4.0...v4.4.1) (2026-12-13)
 
 
