@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.4.3](https://github.com/trevor-nichols/agentrules-architect/compare/v4.4.2...v4.4.3) (2026-12-27)
+
+
+### Bug Fixes
+
+* **execplan:** initialize new projects in .exec_plans and support legacy migration ([0f70fba](https://github.com/trevor-nichols/agentrules-architect/commit/0f70fba14f2d692213d3431a9520a98a96f314a6))
+* **execplan:** preserve project rules when migrating workspaces ([cccb667](https://github.com/trevor-nichols/agentrules-architect/commit/cccb66725298b6fc25244820286fd7e90649c46d))
+
 ## [4.4.2](https://github.com/trevor-nichols/agentrules-architect/compare/v4.4.1...v4.4.2) (2026-12-27)
 
 
