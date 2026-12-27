@@ -55,7 +55,8 @@ Out of scope: rewriting the text of existing ExecPlans and milestones (they are 
 - [x] (2026-11-01 17:40Z) Milestone 4: ran `agentrules execplan migrate` on this repository (65 renames, 16 plans, registry check passes, `.agent/` removed, rerun reports nothing to migrate). Fixed the blank line lost by rules-block replacement, removed the stale `.gitignore` entry, fixed two stale `links.docs` front-matter pointers in EP-20260715-001, and updated `README.md` (paths, `migrate` command, "Migrating from `.agent/`"), `AGENTS.md` (paths plus an "ExecPlan Workspace Layout" section), and `SNAPSHOT.md`. Full suite 1,176 passed with the 2 pre-existing failures; ruff, pyright, import smoke, diff check clean.
 
 - [x] (2026-12-27 23:29Z) Reconciled the migration with the November and December plan history added to main.
-- [ ] Integrate the 4.4.2 init command and verify both layouts with an installed wheel.
+- [x] (2026-12-27 23:35Z) Integrated the 4.4.2 init command and verified both layouts with an installed wheel.
+- [x] (2026-12-27 23:35Z) Reproduced and fixed custom rule loss and partial moves caused by blocked template directories. Verified 1,303 offline tests, import smoke, lint, types, snapshot and registry checks.
 
 ## Surprises & Discoveries
 
@@ -78,7 +79,11 @@ The 4.4.2 release added `execplan init` after this branch split. Its default reg
 - Observation: This repository's guides had already drifted from the packaged templates before this plan (older wording, an `archived` status, a different `--ms` note), so `scaffold sync --check` reports them as outdated. That drift is unrelated to the move and was left alone.
   Evidence: `git show 7133408:src/agentrules/core/utils/file_creation/templates/PLANS.md | diff - .agent/PLANS.md` before migration showed only wording differences.
 
+A custom instruction under the ExecPlans heading disappeared when the rules updater regenerated that section. A file at the destination templates directory also caused a guide to move before the command reported the conflict. The regression tests in `tests/unit/test_execplan_migration.py` reproduce both cases.
+
 ## Decision Log
+
+On 2026-12-27 @codex limited migration edits to path substitutions in existing guide text and the rules file’s ExecPlans section. The migration now checks guide, registry and directory types up front to keep conflicting workspaces intact. This supersedes the original decision to regenerate the entire rules block.
 
 On 2026-12-27 @codex retained the 4.4.2 guarantee that initialization creates missing files in place. For this explicit command, the earlier restriction on generating legacy guides would block existing projects. Detect the layout once, render missing guides for that layout and keep migration opt-in. Preserve the original guards for analysis and scaffold sync.
 
@@ -126,6 +131,8 @@ On 2026-12-27 @codex retained the 4.4.2 guarantee that initialization creates mi
   Date/Author: 2026-11-01 / @claude
 
 ## Outcomes & Retrospective
+
+The December integration retained every existing plan and put all 18 entries in the registry. In a temporary project, the installed 4.4.2 CLI created a plan and a milestone. The new wheel reused that workspace, filled in a missing registry and previewed migration without writes. Migration preserved both documents byte for byte. A second migration reported nothing to move and initialization skipped all three files. The full suite passed with four existing pathspec deprecation warnings.
 
 Outcome: New repositories get one `.exec_plans/` workspace (guides, `templates/`, `registry.json`, `active/`, `complete/`). Legacy `.agent/` repositories keep working with a one-line hint, and `agentrules execplan migrate` moves them over in one idempotent step that refuses before changing anything when a destination is occupied. This repository now runs on the new layout. Every acceptance behavior in Validation and Acceptance was observed: new repositories, legacy repositories, the ambiguous state, migration, rerun, and scaffold refusal. The suite grew from 1,158 to 1,176 passing tests, with no new failures.
 

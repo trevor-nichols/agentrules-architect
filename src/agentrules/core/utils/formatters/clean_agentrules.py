@@ -58,6 +58,25 @@ def _execplans_guidance_block(layout: ExecPlanLayout) -> tuple[str, ...]:
     )
 
 
+def execplans_section(lines: list[str], *, start: int = 0, end: int | None = None) -> slice | None:
+    """Locate the ExecPlans heading and its subsections without consuming the next heading."""
+    stop = len(lines) if end is None else end
+    for index in range(start, stop):
+        heading = lines[index].strip().lower().rstrip(":")
+        if heading not in {"## execplans", "### execplans"}:
+            continue
+        level = len(heading.split()[0])
+        for following in range(index + 1, stop):
+            match = MARKDOWN_HEADING_PATTERN.match(lines[following].strip())
+            if match and len(match.group("hashes")) <= level:
+                stop = following
+                break
+        while stop > index + 1 and not lines[stop - 1].strip():
+            stop -= 1
+        return slice(index, stop)
+    return None
+
+
 def _inject_execplans_guidance(content: str, layout: ExecPlanLayout) -> tuple[str, bool, str]:
     guidance_block = _execplans_guidance_block(layout)
     required_lines = [line for line in guidance_block[1:] if line]
@@ -96,35 +115,11 @@ def _inject_execplans_guidance(content: str, layout: ExecPlanLayout) -> tuple[st
             section_end = index
             break
 
-    section_lines = lines[heading_index:section_end]
-    execplans_heading_index: int | None = None
-    execplans_heading_level = 0
-    for index, line in enumerate(section_lines):
-        normalized = line.strip().lower().rstrip(":")
-        if normalized == "## execplans" or normalized == "### execplans":
-            execplans_heading_index = heading_index + index
-            heading_match = MARKDOWN_HEADING_PATTERN.match(line.strip())
-            if heading_match:
-                execplans_heading_level = len(heading_match.group("hashes"))
-            break
-
-    if execplans_heading_index is not None:
-        execplans_block_end = section_end
-        for index in range(execplans_heading_index + 1, section_end):
-            line = lines[index]
-            heading_match = MARKDOWN_HEADING_PATTERN.match(line.strip())
-            if not heading_match:
-                continue
-            if len(heading_match.group("hashes")) <= execplans_heading_level:
-                execplans_block_end = index
-                break
-        while execplans_block_end > execplans_heading_index + 1 and not lines[execplans_block_end - 1].strip():
-            execplans_block_end -= 1
-
-        replacement_lines = list(guidance_block)
-        updated_lines = lines[:execplans_heading_index] + replacement_lines + lines[execplans_block_end:]
+    section = execplans_section(lines, start=heading_index, end=section_end)
+    if section is not None:
+        lines[section] = guidance_block
         return (
-            "\n".join(updated_lines) + "\n",
+            "\n".join(lines) + "\n",
             True,
             "Updated existing ExecPlans guidance under Development Principles.",
         )

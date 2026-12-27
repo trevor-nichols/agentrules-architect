@@ -24,7 +24,7 @@ from agentrules.core.execplan.registry import (
 )
 from agentrules.core.utils.constants import DEFAULT_RULES_FILENAME
 from agentrules.core.utils.file_creation.atomic_write import atomic_write_text
-from agentrules.core.utils.formatters.clean_agentrules import ensure_execplans_guidance
+from agentrules.core.utils.formatters.clean_agentrules import execplans_section
 
 _GUIDE_MOVES: tuple[tuple[Path, Path], ...] = (
     (LEGACY_LAYOUT.plans_guide_path, CURRENT_LAYOUT.plans_guide_path),
@@ -35,9 +35,11 @@ _LEGACY_DIRECTORIES_DEEPEST_FIRST: tuple[Path, ...] = (
     LEGACY_LAYOUT.execplans_dir,
     LEGACY_LAYOUT.workspace_dir,
 )
-_SYMLINK_GUARDED_DIRECTORIES: tuple[Path, ...] = (
-    *_LEGACY_DIRECTORIES_DEEPEST_FIRST,
+_WORKSPACE_DIRECTORIES: tuple[Path, ...] = (
+    LEGACY_LAYOUT.workspace_dir,
     CURRENT_LAYOUT.workspace_dir,
+    LEGACY_LAYOUT.execplans_dir,
+    LEGACY_LAYOUT.milestone_guide_path.parent,
     CURRENT_LAYOUT.milestone_guide_path.parent,
 )
 
@@ -68,6 +70,23 @@ class ExecPlanMigrationResult:
         )
 
 
+def _validate_workspace_paths(root: Path) -> None:
+    """Check both layouts before scanning directories or moving any entries."""
+    for directory in _WORKSPACE_DIRECTORIES:
+        path = root / directory
+        if path.is_symlink():
+            raise ValueError(f"Cannot migrate: {directory.as_posix()} is a symlink.")
+        if path.exists() and not path.is_dir():
+            raise ValueError(f"Cannot migrate: {directory.as_posix()} is not a directory.")
+    for layout in (LEGACY_LAYOUT, CURRENT_LAYOUT):
+        for relative in (layout.plans_guide_path, layout.milestone_guide_path, layout.registry_path):
+            path = root / relative
+            if path.is_symlink():
+                raise ValueError(f"Cannot migrate: {relative.as_posix()} is a symlink.")
+            if path.exists() and not path.is_file():
+                raise ValueError(f"Cannot migrate: {relative.as_posix()} is not a file.")
+
+
 def _plan_moves(root: Path) -> tuple[WorkspaceMove, ...]:
     moves: list[WorkspaceMove] = []
     legacy_execplans_dir = root / LEGACY_LAYOUT.execplans_dir
@@ -87,15 +106,10 @@ def _find_migration_conflicts(root: Path, moves: tuple[WorkspaceMove, ...]) -> l
         return path.relative_to(root).as_posix()
 
     conflicts = [
-        f"{directory.as_posix()} is a symlink"
-        for directory in _SYMLINK_GUARDED_DIRECTORIES
-        if (root / directory).is_symlink()
-    ]
-    conflicts.extend(
         f"{relative(move.destination)} already exists"
         for move in moves
         if move.destination.exists() or move.destination.is_symlink()
-    )
+    ]
     destinations = [move.destination for move in moves]
     for index, first in enumerate(destinations):
         for second in destinations[index + 1 :]:
@@ -104,18 +118,21 @@ def _find_migration_conflicts(root: Path, moves: tuple[WorkspaceMove, ...]) -> l
     return conflicts
 
 
-def _rewrite_guides(root: Path) -> tuple[Path, ...]:
-    rewritten: list[Path] = []
-    for _, current_guide in _GUIDE_MOVES:
-        guide_path = root / current_guide
-        if not guide_path.is_file():
-            continue
-        original = guide_path.read_text(encoding="utf-8")
-        updated = rewrite_guide_paths(original, source=LEGACY_LAYOUT, target=CURRENT_LAYOUT)
-        if updated != original:
-            atomic_write_text(guide_path, updated)
-            rewritten.append(guide_path)
-    return tuple(rewritten)
+def _update_workspace_references(path: Path, *, rules: bool = False) -> bool:
+    """Preserve custom instructions, including text within the ExecPlans section."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    section = execplans_section(lines) if rules else slice(None)
+    if section is None:
+        return False
+    original = "".join(lines[section])
+    updated = rewrite_guide_paths(original, source=LEGACY_LAYOUT, target=CURRENT_LAYOUT)
+    if updated == original:
+        return False
+    lines[section] = [updated]
+    atomic_write_text(path, "".join(lines))
+    return True
 
 
 def _remove_empty_legacy_directories(root: Path) -> tuple[Path, ...]:
@@ -126,23 +143,6 @@ def _remove_empty_legacy_directories(root: Path) -> tuple[Path, ...]:
             directory.rmdir()
             removed.append(directory)
     return tuple(removed)
-
-
-def _update_rules_guidance(root: Path, rules_filename: str) -> str | None:
-    rules_path = root / rules_filename
-    if not rules_path.is_file():
-        return None
-    original = rules_path.read_text(encoding="utf-8")
-    legacy_guides = (LEGACY_LAYOUT.plans_guide_path.as_posix(), LEGACY_LAYOUT.milestone_guide_path.as_posix())
-    if not any(guide in original for guide in legacy_guides):
-        return None
-
-    success, message = ensure_execplans_guidance(str(root), filename=rules_filename)
-    if not success:
-        raise ValueError(message)
-    if rules_path.read_text(encoding="utf-8") == original:
-        return None
-    return message
 
 
 def _stored_registry_matches(registry_path: Path, discovered_registry: dict[str, Any]) -> bool:
@@ -180,6 +180,7 @@ def migrate_execplan_workspace(
     Dry-run plans and validates the moves without writing.
     """
     resolved_root = root.resolve()
+    _validate_workspace_paths(resolved_root)
     moves = _plan_moves(resolved_root)
     conflicts = _find_migration_conflicts(resolved_root, moves)
     if conflicts:
@@ -200,11 +201,13 @@ def migrate_execplan_workspace(
     for move in moves:
         move.destination.parent.mkdir(parents=True, exist_ok=True)
         os.replace(move.source, move.destination)
-    rewritten_guides = _rewrite_guides(resolved_root)
-    # Layout detection treats an empty legacy plans directory as legacy, so the
-    # rules update must run after cleanup.
+    rewritten_guides = tuple(
+        resolved_root / guide for _, guide in _GUIDE_MOVES if _update_workspace_references(resolved_root / guide)
+    )
     removed_directories = _remove_empty_legacy_directories(resolved_root)
-    rules_message = _update_rules_guidance(resolved_root, rules_filename or DEFAULT_RULES_FILENAME)
+    rules_message = None
+    if _update_workspace_references(resolved_root / (rules_filename or DEFAULT_RULES_FILENAME), rules=True):
+        rules_message = "Updated ExecPlan paths."
     registry_result = _rebuild_registry_if_stale(resolved_root)
 
     return ExecPlanMigrationResult(

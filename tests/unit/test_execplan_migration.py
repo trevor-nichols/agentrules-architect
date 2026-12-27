@@ -113,6 +113,25 @@ class ExecPlanMigrationTests(unittest.TestCase):
         self.assertTrue(result.is_noop)
         self.assertEqual(migrated, _tree_snapshot(self.root))
 
+    def test_migration_preserves_custom_rules_and_updates_only_workspace_paths(self) -> None:
+        _seed_legacy_repository(self.root)
+        rules = self.root / "AGENTS.md"
+        custom = (
+            "You are a coding agent.\n# Development Principles\n## ExecPlans\n"
+            "Read .agent/PLANS.md and .agent/templates/MILESTONE_TEMPLATE.md.\n"
+            "Keep .agent/notes.md up to date and review .agent/exec_plans/registry.json.\n"
+            "### Project policy\nRequire a review for each milestone.\n"
+        )
+        unrelated = "## History\nOlder versions used .agent/PLANS.md.\n"
+        rules.write_text(custom + unrelated, encoding="utf-8")
+        migrate_execplan_workspace(self.root, rules_filename=rules.name)
+        self.assertEqual(
+            rules.read_text(encoding="utf-8"),
+            custom.replace(".agent/PLANS.md", ".exec_plans/PLANS.md")
+            .replace(".agent/templates/", ".exec_plans/templates/")
+            .replace(".agent/exec_plans/", ".exec_plans/") + unrelated,
+        )
+
     def test_dry_run_lists_moves_without_writing(self) -> None:
         _seed_legacy_repository(self.root)
         before = _tree_snapshot(self.root)
@@ -197,10 +216,21 @@ class ExecPlanMigrationTests(unittest.TestCase):
             outside.mkdir()
             (root / ".exec_plans").symlink_to(outside, target_is_directory=True)
 
+        def blocked_template_directory(root: Path) -> None:
+            (root / ".exec_plans").mkdir()
+            (root / ".exec_plans/templates").write_text("keep me", encoding="utf-8")
+
+        def symlinked_guide(root: Path) -> None:
+            guide = root / ".agent/PLANS.md"
+            guide.unlink()
+            guide.symlink_to(root / ".agent/notes.md")
+
         cases = (
             ("existing destination", existing_destination, ".exec_plans/PLANS.md already exists"),
             ("overlapping destinations", overlapping_destinations, "overlap"),
             ("symlinked workspace", symlinked_workspace, ".exec_plans is a symlink"),
+            ("blocked directory", blocked_template_directory, ".exec_plans/templates is not a directory"),
+            ("symlinked guide", symlinked_guide, ".agent/PLANS.md is a symlink"),
         )
         for label, arrange, expected_reason in cases:
             with self.subTest(label), tempfile.TemporaryDirectory() as tmpdir:

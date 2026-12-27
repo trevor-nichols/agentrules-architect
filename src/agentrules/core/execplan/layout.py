@@ -47,7 +47,8 @@ class ExecPlanLayout:
 
     def is_present(self, root: Path) -> bool:
         # A dangling guide link still claims its layout. Let the writer report it.
-        return any(path.exists() or path.is_symlink() for path in (root / marker for marker in self.markers))
+        paths = (root / marker for marker in self.markers)
+        return any(path.exists() or path.is_symlink() for path in paths)
 
 
 CURRENT_LAYOUT = ExecPlanLayout(
@@ -73,7 +74,7 @@ def rewrite_guide_paths(text: str, *, source: ExecPlanLayout, target: ExecPlanLa
     """Translate guide references before translating the shared current plans directory."""
     for old, new in (
         (source.plans_guide_path, target.plans_guide_path),
-        (source.milestone_guide_path.parent, target.milestone_guide_path.parent),
+        (source.milestone_guide_path, target.milestone_guide_path),
         (source.execplans_dir, target.execplans_dir),
     ):
         text = text.replace(old.as_posix(), new.as_posix())
