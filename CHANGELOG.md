@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.4.2](https://github.com/trevor-nichols/agentrules-architect/compare/v4.4.1...v4.4.2) (2026-12-27)
+
+
+### Features
+
+* **execplan:** run `agentrules execplan init` to create missing planning guides and the registry while preserving existing files ([#47](https://github.com/trevor-nichols/agentrules-architect/pull/47)).
+
 ## [4.4.1](https://github.com/trevor-nichols/agentrules-architect/compare/v4.4.0...v4.4.1) (2026-12-13)
 
 
