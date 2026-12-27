@@ -7,12 +7,13 @@ from internal runtime templates used by ExecPlan command handlers.
 
 from __future__ import annotations
 
-import os
-import tempfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
+
+from agentrules.core.execplan.registry import DEFAULT_REGISTRY_PATH, collect_execplan_registry, render_registry
+from agentrules.core.utils.file_creation.atomic_write import atomic_write_text
 
 AGENT_DIRNAME = ".agent"
 TEMPLATES_DIRNAME = "templates"
@@ -44,24 +45,6 @@ def _load_template_text(template_name: str) -> str:
     return template_path.read_text(encoding="utf-8")
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    file_descriptor, temporary_path = tempfile.mkstemp(
-        prefix=f".{path.name}.",
-        suffix=".tmp",
-        dir=path.parent,
-    )
-    try:
-        with os.fdopen(file_descriptor, "w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_path, path)
-    finally:
-        if os.path.exists(temporary_path):
-            os.remove(temporary_path)
-
-
 def _assert_scaffold_path_safe(destination: Path, *, target_directory: Path) -> None:
     resolved_target_directory = target_directory.resolve()
     try:
@@ -72,10 +55,14 @@ def _assert_scaffold_path_safe(destination: Path, *, target_directory: Path) -> 
     current = target_directory
     for part in relative_parts:
         current = current / part
-        if current.exists() and current.is_symlink():
+        if current.is_symlink():
             raise ValueError(f"Symlinked scaffold path is not allowed: {current}")
+        if current != destination and current.exists() and not current.is_dir():
+            raise NotADirectoryError(f"Expected a directory at {current}")
 
     if destination.exists():
+        if not destination.is_file():
+            raise IsADirectoryError(f"Destination exists but is not a file: {destination}")
         resolved_destination = destination.resolve()
     else:
         resolved_destination = destination.parent.resolve() / destination.name
@@ -87,15 +74,6 @@ def _assert_scaffold_path_safe(destination: Path, *, target_directory: Path) -> 
         ) from error
 
 
-def _create_file_from_template_if_missing(destination: Path, template_name: str) -> bool:
-    if destination.exists():
-        if destination.is_file():
-            return False
-        raise IsADirectoryError(f"Destination exists but is not a file: {destination}")
-    _atomic_write_text(destination, _load_template_text(template_name))
-    return True
-
-
 def _backup_destination_file(destination: Path) -> Path:
     if destination.is_symlink():
         raise ValueError(f"Symlinked scaffold path is not allowed: {destination}")
@@ -105,7 +83,7 @@ def _backup_destination_file(destination: Path) -> Path:
     while backup_path.exists():
         backup_path = destination.with_name(f"{destination.name}.bak.{timestamp}.{suffix}")
         suffix += 1
-    _atomic_write_text(backup_path, destination.read_text(encoding="utf-8"))
+    atomic_write_text(backup_path, destination.read_text(encoding="utf-8"))
     return backup_path
 
 
@@ -145,13 +123,10 @@ def sync_agent_scaffold(
                 messages.append(f"Missing {relative_path}")
                 continue
 
-            _atomic_write_text(destination, expected_content)
+            atomic_write_text(destination, expected_content)
             changed = True
             messages.append(f"Created {relative_path}")
             continue
-
-        if not destination.is_file():
-            raise IsADirectoryError(f"Destination exists but is not a file: {destination}")
 
         current_content = destination.read_text(encoding="utf-8")
         if current_content == expected_content:
@@ -168,7 +143,7 @@ def sync_agent_scaffold(
             continue
 
         backup_path = _backup_destination_file(destination)
-        _atomic_write_text(destination, expected_content)
+        atomic_write_text(destination, expected_content)
         changed = True
         backup_relative = backup_path.relative_to(target_directory).as_posix()
         messages.append(f"Updated {relative_path} (backup: {backup_relative})")
@@ -176,23 +151,54 @@ def sync_agent_scaffold(
     return AgentScaffoldSyncResult(ok=not drift_detected, changed=changed, messages=tuple(messages))
 
 
-def create_agent_scaffold(target_directory: Path) -> tuple[bool, list[str]]:
-    """Create .agent directories and template files without overwriting existing files."""
+def _create_scaffold_file(destination: Path, content: str, *, target_directory: Path) -> bool:
+    _assert_scaffold_path_safe(destination, target_directory=target_directory)
     try:
-        files_to_create = _iter_scaffold_files(target_directory)
-        for destination, _ in files_to_create:
-            _assert_scaffold_path_safe(destination, target_directory=target_directory)
-            destination.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(destination, content, overwrite=False)
+    except FileExistsError:
+        # Another initializer may have published this file since the initial check.
+        _assert_scaffold_path_safe(destination, target_directory=target_directory)
+        if not destination.is_file():
+            raise
+        return False
+    return True
 
-        messages: list[str] = []
-        for destination, template_name in files_to_create:
-            created = _create_file_from_template_if_missing(destination, template_name)
+
+def create_agent_scaffold(target_directory: Path, *, include_registry: bool = False) -> tuple[bool, list[str]]:
+    """Create missing planning guides and optionally index existing ExecPlans."""
+    messages: list[str] = []
+    try:
+        templates = _iter_scaffold_files(target_directory)
+        destinations = [path for path, _ in templates]
+        registry_path = target_directory / DEFAULT_REGISTRY_PATH
+        if include_registry:
+            destinations.append(registry_path)
+
+        for destination in destinations:
+            _assert_scaffold_path_safe(destination, target_directory=target_directory)
+
+        # Validate existing plans before publishing any files. Never rebuild an existing registry.
+        pending = {path: _load_template_text(name) for path, name in templates if not path.exists()}
+        if include_registry and not registry_path.exists():
+            registry_path.parent.mkdir(parents=True, exist_ok=True)
+            result = collect_execplan_registry(root=target_directory)
+            for issue in result.issues:
+                location = f"{issue.path}: " if issue.path else ""
+                messages.append(f"{issue.severity.upper()} {location}{issue.message}")
+            if result.error_count:
+                return False, messages
+            pending[registry_path] = render_registry(result.registry)
+
+        for destination in destinations:
             relative_path = destination.relative_to(target_directory).as_posix()
+            created = destination in pending and _create_scaffold_file(
+                destination, pending[destination], target_directory=target_directory
+            )
             if created:
                 messages.append(f"Created {relative_path}")
             else:
                 messages.append(f"Skipped {relative_path} (already exists)")
 
         return True, messages
-    except Exception as error:  # pragma: no cover - defensive error boundary
-        return False, [f"Failed to create .agent scaffold: {error}"]
+    except (OSError, ValueError) as error:
+        return False, [*messages, f"Failed to create .agent scaffold: {error}"]

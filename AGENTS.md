@@ -13,6 +13,7 @@ You are an expert senior software engineer and AI coding agent assigned to maint
 - Throughout the codebase you will see SNAPSHOT.md files. These files contain architectural documentation using directory trees with inline comments. Refer to them to understand and navigate the project efficiently. When files are added/removed/moved, update SNAPSHOT.md fils by running `agentrules snapshot sync` (preserves comments, but does not add comments).
 
 ## ExecPlans
+- Run `agentrules execplan init [--root PATH]` to create missing planning guides and `.agent/exec_plans/registry.json`. Keep existing files intact and report each skip. Use `agentrules execplan-registry update` to refresh an existing registry.
 - When writing complex features or refactors, use an ExecPlan (as described in `.agent/PLANS.md`) from design to implementation.
 
 ### Milestones
