@@ -674,6 +674,8 @@ class ExecPlanCLITests(unittest.TestCase):
         self.assertIn("-> .exec_plans/active/path-visibility/EP-20260207-001_path-visibility.md", listed.output)
 
     def test_complete_rejects_when_active_milestones_exist(self) -> None:
+        from typer import BadParameter
+
         from agentrules import cli
 
         create_result = self.runner.invoke(
@@ -730,11 +732,16 @@ class ExecPlanCLITests(unittest.TestCase):
                 "20260212",
                 "--no-update-registry",
             ],
+            # Inspect the CLI error before Rich wraps the path to the terminal width.
+            standalone_mode=False,
         )
 
         self.assertNotEqual(complete_result.exit_code, 0)
-        self.assertIn("active milestones still exist", complete_result.output.lower())
-        self.assertIn("MS001_blocking.md", complete_result.output)
+        self.assertIsInstance(complete_result.exception, BadParameter)
+        message = str(complete_result.exception)
+        self.assertIn("active milestones still exist", message.lower())
+        self.assertIn(str(active_milestone.resolve()), message)
+        self.assertTrue(active_milestone.is_file())
 
 
 if __name__ == "__main__":
